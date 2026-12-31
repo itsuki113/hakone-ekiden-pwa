@@ -651,7 +651,9 @@ window.HAKONE_UI.Screens = (() => {
     });
   }
 
-  // 一人称視点レースアニメーション再生コントローラ
+  // レースアニメーション再生コントローラ（一人称 / 三人称 リアルタイム切替対応）
+  let preferredCameraMode = 'first_person';
+
   function playHakoneRaceAnimation(raceResult, onFinish) {
     const overlay = $('race-anim-overlay');
     const canvas = $('race-anim-canvas');
@@ -666,14 +668,24 @@ window.HAKONE_UI.Screens = (() => {
     const btn1x = $('btn-race-1x');
     const btn2x = $('btn-race-2x');
     const btn4x = $('btn-race-4x');
+    const btnCamera = $('btn-race-camera');
     const btnSkip = $('btn-race-skip');
 
     overlay.classList.remove('hidden');
 
     const model = window.HAKONE_ENGINE.RaceReplayModel.create(raceResult);
     const renderer = new window.HAKONE_UI.RaceCanvasRenderer.Renderer(canvas, {
-      cameraMode: 'first_person'
+      cameraMode: preferredCameraMode
     });
+
+    const syncCameraButton = () => {
+      if (!btnCamera) return;
+      const isThird = preferredCameraMode === 'third_person';
+      btnCamera.textContent = isThird ? '🎥 三人称' : '👁 一人称';
+      btnCamera.classList.toggle('is-third', isThird);
+      btnCamera.setAttribute('aria-pressed', isThird ? 'true' : 'false');
+    };
+    syncCameraButton();
 
     let speedMult = 1;
     let simTime = 0;
@@ -706,6 +718,13 @@ window.HAKONE_UI.Screens = (() => {
     btn1x.onclick = () => setSpeed(1);
     btn2x.onclick = () => setSpeed(2);
     if (btn4x) btn4x.onclick = () => setSpeed(4);
+    if (btnCamera) {
+      btnCamera.onclick = () => {
+        preferredCameraMode = preferredCameraMode === 'first_person' ? 'third_person' : 'first_person';
+        renderer.setCameraMode(preferredCameraMode);
+        syncCameraButton();
+      };
+    }
     btnSkip.onclick = cleanupAndFinish;
 
     hudSection.textContent = `${raceResult.course.name}（${raceResult.course.distanceKm}km）`;
@@ -718,7 +737,7 @@ window.HAKONE_UI.Screens = (() => {
 
       simTime = Math.min(model.durationSec, simTime + dt * speedMult);
       const state = model.getFrameState(simTime);
-      renderer.render(state);
+      renderer.render(state, dt);
 
       // HUD更新
       const p = state.player;

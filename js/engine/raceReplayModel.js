@@ -49,6 +49,8 @@ window.HAKONE_ENGINE.RaceReplayModel = (() => {
     const avgSpeed = totalDistM / playerFinalTime;
     const secNum = course.sectionNumber || 1;
     const isMassStart = secNum === 1;
+    const slopeType = secNum === 5 ? 'uphill' : secNum === 6 ? 'downhill' : 'flat';
+    const slopeCadenceMult = slopeType === 'uphill' ? 0.80 : slopeType === 'downhill' ? 1.12 : 1.0;
 
     // 従来の2倍速を標準速度（1x）に設定：5区(20.8km)＝約30秒
     const durationSec = Math.round(course.distanceKm * 1.442);
@@ -187,6 +189,17 @@ window.HAKONE_ENGINE.RaceReplayModel = (() => {
       const activeWindow = boostWindows.find((w) => progress >= w.start && progress <= w.end) || null;
       const isBoosting = Boolean(activeWindow);
 
+      // ブースト累積時間（連続積分により能力発動の瞬間もスクロールやピッチが飛ばない）
+      let boostedSec = 0;
+      for (let i = 0; i < boostWindows.length; i++) {
+        const bw = boostWindows[i];
+        const sT = bw.start * durationSec;
+        const eT = bw.end * durationSec;
+        if (clampedSim > sT) {
+          boostedSec += Math.min(clampedSim, eT) - sT;
+        }
+      }
+
       const playerDist = totalDistM * progressCurve(progress, playerKick);
       const playerSpeedMps = Math.max(3.5, avgSpeed * speedFactorCurve(progress, playerKick));
 
@@ -203,8 +216,9 @@ window.HAKONE_ENGINE.RaceReplayModel = (() => {
           speedMps = playerSpeedMps;
         }
 
-        const boostCadence = (r.isPlayer && isBoosting) ? 1.14 : 1.0;
-        const stridePhase = (clampedSim * r.cadenceHz * boostCadence * Math.PI) + r.phaseOffset;
+        const effectiveHz = r.cadenceHz * slopeCadenceMult;
+        const extraBoostCycles = r.isPlayer ? (boostedSec * effectiveHz * 0.14) : 0;
+        const stridePhase = ((clampedSim * effectiveHz + extraBoostCycles) * Math.PI) + r.phaseOffset;
 
         return {
           id: r.id,
@@ -263,8 +277,9 @@ window.HAKONE_ENGINE.RaceReplayModel = (() => {
 
       const remainingM = Math.max(0, totalDistM - playerSnap.distance);
       const paceSecPerKm = 1000 / playerSpeedMps;
-      const visualRate = isBoosting ? 24.0 : 18.0;
-      const visualScrollM = clampedSim * visualRate;
+      const baseVisualRate = slopeType === 'uphill' ? 14.0 : slopeType === 'downhill' ? 26.6 : 18.0;
+      const boostBonusRate = slopeType === 'downhill' ? 8.5 : 6.5;
+      const visualScrollM = clampedSim * baseVisualRate + boostedSec * boostBonusRate;
 
       return {
         simTimeSec: clampedSim,
@@ -272,6 +287,7 @@ window.HAKONE_ENGINE.RaceReplayModel = (() => {
         progress,
         finished: clampedSim >= durationSec,
         course,
+        slopeType,
         totalDistM,
         visualScrollM,
         startRank,

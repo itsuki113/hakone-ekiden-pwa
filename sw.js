@@ -1,28 +1,28 @@
-const CACHE_NAME = 'hakone-road-mvp-v12';
+const CACHE_NAME = 'hakone-road-mvp-v13';
 const ASSETS = [
   './',
   './index.html',
   './manifest.json',
-  './css/style.css?v=12',
+  './css/style.css?v=13',
   './assets/icon-192.png',
   './assets/icon-512.png',
-  './js/data/growthTypes.js?v=12',
-  './js/data/trainings.js?v=12',
-  './js/data/abilities.js?v=12',
-  './js/data/courses.js?v=12',
-  './js/data/calendar.js?v=12',
-  './js/data/events.js?v=12',
-  './js/engine/storage.js?v=12',
-  './js/engine/calendarEngine.js?v=12',
-  './js/engine/trainingEngine.js?v=12',
-  './js/engine/raceEngine.js?v=12',
-  './js/engine/raceReplayModel.js?v=12',
-  './js/engine/eventEngine.js?v=12',
-  './js/ui/formatters.js?v=12',
-  './js/ui/raceCanvasRenderer.js?v=12',
-  './js/ui/screens.js?v=12',
-  './js/ui/debugPanel.js?v=12',
-  './js/ui/app.js?v=12'
+  './js/data/growthTypes.js?v=13',
+  './js/data/trainings.js?v=13',
+  './js/data/abilities.js?v=13',
+  './js/data/courses.js?v=13',
+  './js/data/calendar.js?v=13',
+  './js/data/events.js?v=13',
+  './js/engine/storage.js?v=13',
+  './js/engine/calendarEngine.js?v=13',
+  './js/engine/trainingEngine.js?v=13',
+  './js/engine/raceEngine.js?v=13',
+  './js/engine/raceReplayModel.js?v=13',
+  './js/engine/eventEngine.js?v=13',
+  './js/ui/formatters.js?v=13',
+  './js/ui/raceCanvasRenderer.js?v=13',
+  './js/ui/screens.js?v=13',
+  './js/ui/debugPanel.js?v=13',
+  './js/ui/app.js?v=13'
 ];
 
 self.addEventListener('install', (event) => {

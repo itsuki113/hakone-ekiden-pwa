@@ -1,4 +1,6 @@
-// HTML5 2D Canvas レースレンダラー（写真準拠の選手目線POV画角 / 将来 third_person 拡張対応）
+// HTML5 2D Canvas レースレンダラー
+// 一人称(first_person) / 三人称(third_person)の滑らかなリアルタイム視点切替、
+// および 5区(上り) / 6区(下り) の視界・勾配・FOV・揺れ・風切り線・特殊能力発動演出に対応
 window.HAKONE_UI = window.HAKONE_UI || {};
 
 window.HAKONE_UI.RaceCanvasRenderer = (() => {
@@ -12,8 +14,60 @@ window.HAKONE_UI.RaceCanvasRenderer = (() => {
     horizonRatio: 0.26
   };
 
+  function clamp(v, min, max) {
+    return Math.max(min, Math.min(max, v));
+  }
+
+  function lerp(a, b, t) {
+    return a + (b - a) * t;
+  }
+
+  function smoothstep(t) {
+    const c = clamp(t, 0, 1);
+    return c * c * (3 - 2 * c);
+  }
+
   function getEnvironmentPalette() {
     return SHARED_ENV;
+  }
+
+  // 区間特性（5区・上り / 6区・下り / その他・平坦）のカメラ・演出プロファイル
+  function getSlopeProfile(course, slopeTypeOverride) {
+    const secNum = course ? (course.sectionNumber || 1) : 1;
+    const type = slopeTypeOverride || (secNum === 5 ? 'uphill' : secNum === 6 ? 'downhill' : 'flat');
+
+    if (type === 'uphill') {
+      // 5区（上り）：消失点を上寄りにして上り勾配の角度を出し、揺れを力強く・重厚に
+      return {
+        type: 'uphill',
+        horizonDelta: -0.09,
+        bobAmpMult: 1.38,
+        fovMult: 0.96,
+        roadSlopeCurve: 0.78,
+        windIntensity: 0
+      };
+    }
+
+    if (type === 'downhill') {
+      // 6区（下り）：消失点を下寄りにして下り坂の見下ろし角度を出し、広角FOV＋風切り線
+      return {
+        type: 'downhill',
+        horizonDelta: 0.10,
+        bobAmpMult: 0.88,
+        fovMult: 1.16,
+        roadSlopeCurve: 0.95,
+        windIntensity: 0.45
+      };
+    }
+
+    return {
+      type: 'flat',
+      horizonDelta: 0,
+      bobAmpMult: 1.0,
+      fovMult: 1.0,
+      roadSlopeCurve: 0.86,
+      windIntensity: 0
+    };
   }
 
   class Renderer {
@@ -21,13 +75,21 @@ window.HAKONE_UI.RaceCanvasRenderer = (() => {
       this.canvas = canvas;
       this.ctx = canvas.getContext('2d');
       this.cameraMode = options.cameraMode || 'first_person';
+      // 0.0 = first_person, 1.0 = third_person（視点切替時に滑らか補間）
+      this.cameraBlend = this.cameraMode === 'third_person' ? 1 : 0;
+      // 0.0 = 通常, 1.0 = 特殊能力発動中（前傾・FOV・集中線の滑らか補間）
+      this.boostBlend = 0;
       this.width = 390;
       this.height = 672;
       this.resize();
     }
 
     setCameraMode(mode) {
-      this.cameraMode = mode;
+      this.cameraMode = mode === 'third_person' ? 'third_person' : 'first_person';
+    }
+
+    getCameraMode() {
+      return this.cameraMode;
     }
 
     resize() {
@@ -42,38 +104,75 @@ window.HAKONE_UI.RaceCanvasRenderer = (() => {
       this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     }
 
-    // カメラ位置・ヘッドボブ計算（first_person / 将来 third_person を分離）
-    computeCamera(frameState, env) {
+    // カメラ位置・高さ・揺れ・勾配・前傾を first_person / third_person 間で滑らかに補間
+    computeCamera(frameState, env, slope, dt) {
       const p = frameState.player;
-      const boostScale = p.isBoosting ? 1.2 : 1.0;
+      const safeDt = clamp(dt || (1 / 60), 0.001, 0.08);
 
-      if (this.cameraMode === 'third_person') {
-        return {
-          mode: 'third_person',
-          distance: p.distance - 7.5,
-          lane: p.lane * 0.65,
-          horizonY: this.height * 0.30,
-          bobX: 0,
-          bobY: Math.sin(p.stridePhase * 2) * 1.4,
-          fovScale: 1.0
-        };
-      }
+      const targetCam = this.cameraMode === 'third_person' ? 1 : 0;
+      const camLerp = 1 - Math.exp(-safeDt * 8.5);
+      this.cameraBlend += (targetCam - this.cameraBlend) * camLerp;
+      if (Math.abs(targetCam - this.cameraBlend) < 0.002) this.cameraBlend = targetCam;
 
-      // 選手本人のアイレベル（高い地平線＋自然な180spmヘッドボブ）
-      const bobX = Math.cos(p.stridePhase) * 5.0 * boostScale;
-      const bobY = Math.sin(p.stridePhase * 2) * 4.2 * boostScale;
+      const targetBoost = p.isBoosting ? 1 : 0;
+      const boostLerp = 1 - Math.exp(-safeDt * 6.5);
+      this.boostBlend += (targetBoost - this.boostBlend) * boostLerp;
+      if (Math.abs(targetBoost - this.boostBlend) < 0.002) this.boostBlend = targetBoost;
+
+      const b = smoothstep(this.cameraBlend);
+      const boostB = smoothstep(this.boostBlend);
+
+      // 一人称のヘッドボブ（5区上りは重く力強く、能力発動時はさらに躍動）
+      const fpBoostAmp = 1 + boostB * 0.24;
+      const fpBobX = Math.cos(p.stridePhase) * 5.2 * slope.bobAmpMult * fpBoostAmp;
+      const uphillStomp = slope.type === 'uphill'
+        ? Math.pow(Math.max(0, Math.sin(p.stridePhase * 2)), 2) * 2.6
+        : 0;
+      const fpBobY = Math.sin(p.stridePhase * 2) * 4.4 * slope.bobAmpMult * fpBoostAmp + uphillStomp;
+
+      // 三人称の控えめな追従揺れ
+      const tpBobX = Math.cos(p.stridePhase) * 1.1 * slope.bobAmpMult;
+      const tpBobY = Math.sin(p.stridePhase * 2) * 1.5 * slope.bobAmpMult;
+
+      const bobX = lerp(fpBobX, tpBobX, b);
+      const bobY = lerp(fpBobY, tpBobY, b);
+
+      // 地平線（消失点Y）：5区(上り)は高め・6区(下り)は低め、能力発動時はわずかに前傾
+      const fpHorizonRatio = clamp(env.horizonRatio + slope.horizonDelta, 0.14, 0.42);
+      const tpHorizonRatio = clamp(0.24 + slope.horizonDelta * 0.72, 0.15, 0.38);
+      const baseHorizonRatio = lerp(fpHorizonRatio, tpHorizonRatio, b);
+      const forwardLeanOffsetY = -this.height * 0.025 * boostB;
+      const horizonY = this.height * baseHorizonRatio + bobY + forwardLeanOffsetY;
+
+      // 視野角（FOV）：6区(下り)は広く、能力発動時はさらに加速感のある広角へ
+      const fpFov = slope.fovMult + boostB * 0.075;
+      const tpFov = slope.fovMult * 0.96 + boostB * 0.06;
+      const fovScale = lerp(fpFov, tpFov, b);
+
+      // カメラ位置：三人称時は自選手の斜め後ろ(-3.8m, 右+0.15)かつやや上空(height 1.58x)
+      const camDistOffset = lerp(0, -3.8, b);
+      const camLaneOffset = lerp(0, 0.15, b);
+      const camHeightRatio = lerp(1.0, 1.58, b);
+      const vanishX = this.width * 0.5 + bobX - this.width * 0.035 * b;
+
       return {
-        mode: 'first_person',
-        distance: p.distance,
-        lane: p.lane,
-        horizonY: this.height * env.horizonRatio + bobY,
+        mode: this.cameraMode,
+        blend: b,
+        boostBlend: boostB,
+        distance: p.distance + camDistOffset,
+        lane: p.lane + camLaneOffset,
+        camHeightRatio,
+        horizonY,
+        vanishX,
         bobX,
         bobY,
-        fovScale: p.isBoosting ? 1.04 : 1.0
+        fovScale,
+        roadSlopeCurve: slope.roadSlopeCurve,
+        slope
       };
     }
 
-    // コース上の相対距離(m)・相対レーン(-1..1)をPOV画面座標へ透視投影
+    // コース上の相対距離(m)・相対レーン(-1..1)を画面座標へ透視投影
     project(relDist, relLane, camera) {
       const w = this.width;
       const h = this.height;
@@ -81,25 +180,24 @@ window.HAKONE_UI.RaceCanvasRenderer = (() => {
       const depth = relDist + near;
       if (depth <= 0.6) return null;
 
-      // 参考写真のように画面下部まで広くアスファルトが広がる透視曲線
       const zScale = (near / depth) * camera.fovScale;
-      const vanishX = w * 0.5 + camera.bobX;
       const horizonY = camera.horizonY;
       const groundH = h - horizonY;
 
-      const screenY = horizonY + groundH * Math.pow(zScale, 0.86);
+      const screenY = horizonY + groundH * Math.pow(zScale, camera.roadSlopeCurve);
       const roadHalfWidthAtZ = w * 0.78 * zScale;
-      const screenX = vanishX + relLane * roadHalfWidthAtZ;
+      const screenX = camera.vanishX + relLane * roadHalfWidthAtZ;
 
       return { x: screenX, y: screenY, scale: zScale, roadHalfW: roadHalfWidthAtZ };
     }
 
-    render(frameState) {
+    render(frameState, dt) {
       const ctx = this.ctx;
       const w = this.width;
       const h = this.height;
       const env = getEnvironmentPalette(frameState.course);
-      const camera = this.computeCamera(frameState, env);
+      const slope = getSlopeProfile(frameState.course, frameState.slopeType);
+      const camera = this.computeCamera(frameState, env, slope, dt);
 
       ctx.clearRect(0, 0, w, h);
 
@@ -109,12 +207,14 @@ window.HAKONE_UI.RaceCanvasRenderer = (() => {
       this.drawFinishGateIfNear(ctx, camera, frameState);
       this.drawRunners(ctx, camera, frameState);
 
-      if (camera.mode === 'first_person') {
-        this.drawFirstPersonArms(ctx, w, h, frameState.player);
+      // 一人称の腕振り（視点切替時は下へ滑らかにスライド＆フェードアウト）
+      if (camera.blend < 0.98) {
+        this.drawFirstPersonArms(ctx, w, h, frameState.player, camera);
       }
 
-      if (frameState.player.isBoosting) {
-        this.drawSpeedLines(ctx, w, h, frameState.simTimeSec, frameState.player.activeAbility);
+      // 6区（下り）常時の薄い風切り線 ＆ 特殊能力発動時の強化スピード線
+      if (slope.windIntensity > 0 || camera.boostBlend > 0.02) {
+        this.drawWindAndSpeedLines(ctx, w, h, frameState.simTimeSec, camera, frameState.player.activeAbility);
       }
     }
 
@@ -128,17 +228,18 @@ window.HAKONE_UI.RaceCanvasRenderer = (() => {
       ctx.fillStyle = skyGrad;
       ctx.fillRect(0, 0, w, hy + 2);
 
-      // 遠景の街並み・山シルエット（低めに抑えて開放感）
+      // 遠景の山並みシルエット（5区上りはやや高く迫り、6区下りは低く開ける）
       const px = camera.bobX * 0.25;
+      const peakScale = camera.slope.type === 'uphill' ? 1.25 : camera.slope.type === 'downhill' ? 0.72 : 1.0;
       ctx.fillStyle = env.mountainFar;
       ctx.beginPath();
       ctx.moveTo(-20, hy + 2);
-      ctx.lineTo(w * 0.12 + px, hy - 22);
-      ctx.lineTo(w * 0.28 + px, hy - 14);
-      ctx.lineTo(w * 0.45 + px, hy - 8);
-      ctx.lineTo(w * 0.56 + px, hy - 12);
-      ctx.lineTo(w * 0.74 + px, hy - 26);
-      ctx.lineTo(w * 0.92 + px, hy - 18);
+      ctx.lineTo(w * 0.12 + px, hy - 22 * peakScale);
+      ctx.lineTo(w * 0.28 + px, hy - 14 * peakScale);
+      ctx.lineTo(w * 0.45 + px, hy - 8 * peakScale);
+      ctx.lineTo(w * 0.56 + px, hy - 12 * peakScale);
+      ctx.lineTo(w * 0.74 + px, hy - 26 * peakScale);
+      ctx.lineTo(w * 0.92 + px, hy - 18 * peakScale);
       ctx.lineTo(w + 20, hy + 2);
       ctx.closePath();
       ctx.fill();
@@ -154,11 +255,11 @@ window.HAKONE_UI.RaceCanvasRenderer = (() => {
 
     drawRoadSurfaceAndMarkings(ctx, w, h, camera, frameState) {
       const hy = camera.horizonY;
-      const vx = w * 0.5 + camera.bobX;
+      const vx = camera.vanishX;
       const bottomHalfW = w * 0.80 * camera.fovScale;
-      const topHalfW = 10;
+      const topHalfW = 10 * camera.fovScale;
 
-      // 明るい質感のアスファルト路面（参考写真のようにグレー基調で視認性抜群）
+      // アスファルト路面
       const roadGrad = ctx.createLinearGradient(0, hy, 0, h);
       roadGrad.addColorStop(0, '#64748b');
       roadGrad.addColorStop(0.35, '#475569');
@@ -182,10 +283,10 @@ window.HAKONE_UI.RaceCanvasRenderer = (() => {
       ctx.lineTo(vx + bottomHalfW * 0.92, h + 10);
       ctx.stroke();
 
-      // 落ち着いたスピードで流れる車線白破線（左右2本：参考写真準拠）
+      // 車線白破線（6区下りは高速スクロール＋長めの流れ感でスピード演出）
       const scroll = frameState.visualScrollM;
-      const dashSpacing = 14;
-      const dashLen = 5.5;
+      const dashSpacing = camera.slope.type === 'downhill' ? 13.5 : 14;
+      const dashLen = camera.slope.type === 'downhill' ? 6.2 : 5.5;
       const offset = scroll % dashSpacing;
       ctx.fillStyle = 'rgba(248, 250, 252, 0.88)';
 
@@ -208,10 +309,10 @@ window.HAKONE_UI.RaceCanvasRenderer = (() => {
       });
     }
 
-    drawRoadsideCrowdAndCones(ctx, camera, frameState, env) {
+    drawRoadsideCrowdAndCones(ctx, camera, frameState) {
       const scroll = frameState.visualScrollM;
 
-      // 沿道の規制テープ（左右の路肩外）
+      // 沿道の規制テープ
       const pL0 = this.project(140, -1.03, camera);
       const pL1 = this.project(0.5, -1.03, camera);
       const pR0 = this.project(140, 1.03, camera);
@@ -221,13 +322,13 @@ window.HAKONE_UI.RaceCanvasRenderer = (() => {
         ctx.lineWidth = 2;
         ctx.beginPath();
         ctx.moveTo(pL0.x, pL0.y - 4);
-        ctx.lineTo(pL1.x, pL1.y - 36);
+        ctx.lineTo(pL1.x, pL1.y - 36 / camera.camHeightRatio);
         ctx.moveTo(pR0.x, pR0.y - 4);
-        ctx.lineTo(pR1.x, pR1.y - 36);
+        ctx.lineTo(pR1.x, pR1.y - 36 / camera.camHeightRatio);
         ctx.stroke();
       }
 
-      // 沿道のシンプルな観客シルエット＆大学応援のぼり旗（18m間隔）
+      // 沿道の観客シルエット＆応援のぼり旗
       const crowdStep = 18;
       const crowdOff = scroll % crowdStep;
       const flagColors = ['#1d4ed8', '#dc2626', '#f59e0b', '#059669'];
@@ -236,9 +337,8 @@ window.HAKONE_UI.RaceCanvasRenderer = (() => {
         [-1.12, 1.12].forEach((sideLane, sIdx) => {
           const pt = this.project(d, sideLane, camera);
           if (!pt || pt.scale < 0.05) return;
-          const personH = Math.max(4, (pt.y - camera.horizonY) * 0.92);
+          const personH = Math.max(4, ((pt.y - camera.horizonY) * 0.92) / camera.camHeightRatio);
 
-          // 簡易観客シルエット（2人組）
           ctx.fillStyle = sIdx === 0 ? 'rgba(30, 41, 59, 0.82)' : 'rgba(51, 65, 85, 0.82)';
           const pw = personH * 0.28;
           ctx.fillRect(pt.x - pw * 0.5, pt.y - personH * 0.76, pw, personH * 0.76);
@@ -246,7 +346,6 @@ window.HAKONE_UI.RaceCanvasRenderer = (() => {
           ctx.arc(pt.x, pt.y - personH * 0.86, pw * 0.42, 0, Math.PI * 2);
           ctx.fill();
 
-          // 一定間隔でのぼり旗
           if ((idx + sIdx) % 2 === 0) {
             const flagX = pt.x + (sideLane < 0 ? -pw * 0.9 : pw * 0.9);
             const poleH = personH * 1.45;
@@ -263,22 +362,20 @@ window.HAKONE_UI.RaceCanvasRenderer = (() => {
         });
       }
 
-      // 対向車線規制の赤いカラーコーン列（参考写真準拠・中央やや左）
+      // 対向車線規制の赤いカラーコーン列
       const coneStep = 16;
       const coneOff = scroll % coneStep;
       for (let d = 125 - coneOff; d > 1.2; d -= coneStep) {
         const pt = this.project(d, -0.08, camera);
         if (!pt || pt.scale < 0.045) return;
-        const ch = Math.max(4, 34 * pt.scale);
+        const ch = Math.max(4, (34 * pt.scale) / Math.sqrt(camera.camHeightRatio));
         const cw = ch * 0.55;
 
-        // 影
         ctx.fillStyle = 'rgba(15, 23, 42, 0.32)';
         ctx.beginPath();
         ctx.ellipse(pt.x - cw * 0.5, pt.y + 1, cw * 0.7, cw * 0.2, 0, 0, Math.PI * 2);
         ctx.fill();
 
-        // 三角コーン本体
         ctx.fillStyle = '#ea580c';
         ctx.beginPath();
         ctx.moveTo(pt.x, pt.y - ch);
@@ -287,7 +384,6 @@ window.HAKONE_UI.RaceCanvasRenderer = (() => {
         ctx.closePath();
         ctx.fill();
 
-        // 反射白帯
         ctx.fillStyle = '#f8fafc';
         ctx.fillRect(pt.x - cw * 0.22, pt.y - ch * 0.55, cw * 0.44, ch * 0.16);
       }
@@ -301,7 +397,7 @@ window.HAKONE_UI.RaceCanvasRenderer = (() => {
       const right = this.project(relDist, 0.98, camera);
       if (!left || !right) return;
 
-      const gateH = Math.max(24, (left.y - camera.horizonY) * 1.45);
+      const gateH = Math.max(24, ((left.y - camera.horizonY) * 1.45) / camera.camHeightRatio);
       const pillarW = Math.max(3, 12 * left.scale);
 
       ctx.fillStyle = '#f8fafc';
@@ -325,10 +421,12 @@ window.HAKONE_UI.RaceCanvasRenderer = (() => {
     }
 
     drawRunners(ctx, camera, frameState) {
-      // 視界距離を150m程度に絞って、近いライバルの存在感を写真のように大きく見せる
       const visible = frameState.runners
         .filter((r) => {
-          if (camera.mode === 'first_person' && r.isPlayer) return false;
+          if (r.isPlayer) {
+            // 三人称へ移行中・三人称時に自選手シルエットを滑らかに表示
+            return camera.blend > 0.16;
+          }
           const relDist = r.distance - camera.distance;
           return relDist > 0.8 && relDist < 165;
         })
@@ -339,32 +437,57 @@ window.HAKONE_UI.RaceCanvasRenderer = (() => {
         const relLane = r.lane - camera.lane;
         const pt = this.project(relDist, relLane, camera);
         if (!pt || pt.scale < 0.035) return;
-        this.drawRunnerEyeLevel(ctx, pt.x, pt.y, camera.horizonY, r);
+
+        let alpha = 1.0;
+        if (r.isPlayer) {
+          alpha = smoothstep((camera.blend - 0.16) / 0.34);
+        }
+
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        this.drawRunnerPerspective(ctx, pt.x, pt.y, camera, r);
+        ctx.restore();
       });
     }
 
-    // アイレベル透視法：ライバルの目の高さが常に地平線(horizonY)に揃う選手目線描画
-    drawRunnerEyeLevel(ctx, x, footY, horizonY, runner) {
-      const eyeToFoot = Math.max(6, footY - horizonY);
-      // 身長＝目から足元の約1.12倍（頭頂が地平線のすぐ上に来る本物の目線！）
-      const h = eyeToFoot * 1.12;
-      const u = h / 100; // 正規化ユニット（身長100基準）
+    // アイレベル〜三人称見下ろし対応のランナー後ろ姿描画
+    drawRunnerPerspective(ctx, x, footY, camera, runner) {
+      const eyeToFoot = Math.max(6, footY - camera.horizonY);
+      const h = (eyeToFoot * 1.12) / camera.camHeightRatio;
+      const u = h / 100;
 
       const phase = runner.stridePhase;
       const swing = Math.sin(phase);
       const bounce = Math.abs(Math.cos(phase)) * 3.8 * u;
       const baseY = footY - bounce;
 
-      // 冬の斜光による左向きロングシャドウ（参考写真の特徴！）
+      // 冬の斜光による左向きロングシャドウ
       ctx.fillStyle = 'rgba(15, 23, 42, 0.36)';
       ctx.beginPath();
       ctx.ellipse(x - 28 * u, footY + 1 * u, 34 * u, 5.5 * u, -0.06, 0, Math.PI * 2);
       ctx.fill();
 
-      // 脚（肌色＋鮮やかなレーシングシューズ＋ピッチ連動蹴り上げ）
+      // 三人称時の自選手足元ハイライト（能力発動時はゴールドに発光）
+      if (runner.isPlayer) {
+        const isGold = camera.boostBlend > 0.2;
+        ctx.strokeStyle = isGold
+          ? `rgba(251, 191, 36, ${0.55 + camera.boostBlend * 0.35})`
+          : 'rgba(56, 189, 248, 0.52)';
+        ctx.lineWidth = Math.max(1.5, 3.0 * u);
+        ctx.beginPath();
+        ctx.ellipse(x, footY + 1 * u, 21 * u, 5.2 * u, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      // 能力発動時・上り時のわずかな前傾姿勢表現
+      const leanScale = runner.isPlayer
+        ? (camera.boostBlend * 4.5 + (camera.slope.type === 'uphill' ? 2.5 : 0)) * u
+        : 0;
+
+      // 脚（肌色＋レーシングシューズ＋ピッチ連動蹴り上げ）
       const hipY = baseY - 46 * u;
-      const leftLift = Math.max(0, swing) * 16 * u;
-      const rightLift = Math.max(0, -swing) * 16 * u;
+      const leftLift = Math.max(0, swing) * 16.5 * u;
+      const rightLift = Math.max(0, -swing) * 16.5 * u;
 
       ctx.lineCap = 'round';
       ctx.strokeStyle = '#e5b899';
@@ -376,8 +499,8 @@ window.HAKONE_UI.RaceCanvasRenderer = (() => {
       ctx.lineTo(x + 7.5 * u, baseY - 3 * u - rightLift);
       ctx.stroke();
 
-      // レーシングシューズ（オレンジ/白のアクセント）
-      ctx.fillStyle = '#f97316';
+      // レーシングシューズ
+      ctx.fillStyle = runner.isPlayer ? '#38bdf8' : '#f97316';
       ctx.beginPath();
       ctx.ellipse(x - 7.5 * u, baseY - 2 * u - leftLift, 4.8 * u, 3.0 * u, 0, 0, Math.PI * 2);
       ctx.ellipse(x + 7.5 * u, baseY - 2 * u - rightLift, 4.8 * u, 3.0 * u, 0, 0, Math.PI * 2);
@@ -390,7 +513,7 @@ window.HAKONE_UI.RaceCanvasRenderer = (() => {
       ctx.fill();
 
       // 上半身ランシャツ
-      const shoulderY = baseY - 82 * u;
+      const shoulderY = baseY - 82 * u + leanScale;
       const torsoH = hipY - shoulderY;
       const torsoW = 27 * u;
       ctx.fillStyle = runner.palette.jersey;
@@ -398,7 +521,7 @@ window.HAKONE_UI.RaceCanvasRenderer = (() => {
       ctx.roundRect(x - torsoW * 0.5, shoulderY, torsoW, torsoH, Math.max(2, 6 * u));
       ctx.fill();
 
-      // 背中のゼッケン（白地＋帯：参考写真の特徴！）
+      // 背中のゼッケン
       if (u > 0.35) {
         const bibW = 16 * u;
         const bibH = 12 * u;
@@ -416,35 +539,44 @@ window.HAKONE_UI.RaceCanvasRenderer = (() => {
       ctx.lineTo(x + torsoW * 0.42, hipY - 3 * u);
       ctx.stroke();
 
-      // 腕振り（黒アームウォーマー＋肩の肌）
+      // 腕振り（黒アームウォーマー）
+      const armAmp = runner.isPlayer ? (10.5 + camera.boostBlend * 4.0) * u : 9.0 * u;
       ctx.strokeStyle = '#1e293b';
       ctx.lineWidth = Math.max(1.4, 5.8 * u);
       ctx.beginPath();
       ctx.moveTo(x - torsoW * 0.54, shoulderY + 7 * u);
-      ctx.lineTo(x - torsoW * 0.72, shoulderY + 23 * u - swing * 9 * u);
+      ctx.lineTo(x - torsoW * 0.74, shoulderY + 23 * u - swing * armAmp);
       ctx.moveTo(x + torsoW * 0.54, shoulderY + 7 * u);
-      ctx.lineTo(x + torsoW * 0.72, shoulderY + 23 * u + swing * 9 * u);
+      ctx.lineTo(x + torsoW * 0.74, shoulderY + 23 * u + swing * armAmp);
       ctx.stroke();
 
       // 頭部（黒髪後ろ姿）
       const headR = 9.5 * u;
       ctx.fillStyle = '#0f172a';
       ctx.beginPath();
-      ctx.arc(x, shoulderY - headR * 0.9, headR, 0, Math.PI * 2);
+      ctx.arc(x, shoulderY - headR * 0.88, headR, 0, Math.PI * 2);
       ctx.fill();
     }
 
-    // 画面下部に映り込む「自分自身の両手（腕振り＋グローブ＋左手GPSウォッチ）」
-    drawFirstPersonArms(ctx, w, h, player) {
+    // 画面下部に映り込む一人称の両手（視点切替時に滑らかに画面下へ退避＆フェードアウト）
+    drawFirstPersonArms(ctx, w, h, player, camera) {
+      const fade = 1 - smoothstep(camera.blend / 0.48);
+      if (fade <= 0.01) return;
+
       const phase = player.stridePhase;
       const swing = Math.sin(phase);
-      const liftL = Math.max(-0.8, swing) * 26;
-      const liftR = Math.max(-0.8, -swing) * 26;
+      const amp = camera.slope.type === 'uphill' ? 32 : 26;
+      const liftL = Math.max(-0.8, swing) * amp;
+      const liftR = Math.max(-0.8, -swing) * amp;
+      const slideOutY = (1 - fade) * 110;
+
+      ctx.save();
+      ctx.globalAlpha = fade;
 
       // 左手（GPSランニングウォッチ付き）
       this.drawSinglePovHand(ctx, {
         baseX: w * 0.24 + swing * 8,
-        baseY: h * 0.89 - liftL,
+        baseY: h * 0.89 - liftL + slideOutY,
         angle: -0.42 + swing * 0.14,
         isLeft: true,
         scale: Math.min(1.15, w / 360)
@@ -453,11 +585,13 @@ window.HAKONE_UI.RaceCanvasRenderer = (() => {
       // 右手
       this.drawSinglePovHand(ctx, {
         baseX: w * 0.76 + swing * 8,
-        baseY: h * 0.89 - liftR,
+        baseY: h * 0.89 - liftR + slideOutY,
         angle: 0.42 + swing * 0.14,
         isLeft: false,
         scale: Math.min(1.15, w / 360)
       });
+
+      ctx.restore();
     }
 
     drawSinglePovHand(ctx, { baseX, baseY, angle, isLeft, scale }) {
@@ -466,13 +600,11 @@ window.HAKONE_UI.RaceCanvasRenderer = (() => {
       ctx.rotate(angle);
       ctx.scale(scale, scale);
 
-      // 黒い長袖・アームウォーマーの前腕
       ctx.fillStyle = '#1e293b';
       ctx.beginPath();
       ctx.roundRect(-22, 10, 44, 140, 14);
       ctx.fill();
 
-      // 左手首のGPSランニングウォッチ（写真準拠！）
       if (isLeft) {
         ctx.fillStyle = '#0f172a';
         ctx.beginPath();
@@ -482,19 +614,16 @@ window.HAKONE_UI.RaceCanvasRenderer = (() => {
         ctx.fillRect(-13, 21, 26, 12);
       }
 
-      // ランニンググローブ（黒×グレー切替）
       ctx.fillStyle = '#0f172a';
       ctx.beginPath();
       ctx.roundRect(-24, -42, 48, 58, 18);
       ctx.fill();
 
-      // グローブ背面のグレーライン
       ctx.fillStyle = '#64748b';
       ctx.beginPath();
       ctx.roundRect(-14, -34, 28, 36, 10);
       ctx.fill();
 
-      // 軽く握った親指シルエット
       const thumbX = isLeft ? 20 : -20;
       ctx.fillStyle = '#1e293b';
       ctx.beginPath();
@@ -504,34 +633,64 @@ window.HAKONE_UI.RaceCanvasRenderer = (() => {
       ctx.restore();
     }
 
-    // 特殊能力発動時の画面端集中線
-    drawSpeedLines(ctx, w, h, simTimeSec, activeAbility) {
-      const cx = w * 0.5;
-      const cy = h * 0.28;
-      const isGold = activeAbility && (activeAbility.category === 'special' || activeAbility.category === 'talent');
+    // 6区（下り）常時の薄い風切り線 ＆ 特殊能力発動時の強化スピード集中線
+    drawWindAndSpeedLines(ctx, w, h, simTimeSec, camera, activeAbility) {
+      const cx = camera.vanishX;
+      const cy = camera.horizonY + 12;
+      const wind = camera.slope.windIntensity;
+      const boostB = camera.boostBlend;
 
-      const rad = ctx.createRadialGradient(cx, cy, w * 0.32, cx, cy, h * 0.72);
-      rad.addColorStop(0, 'rgba(255,255,255,0)');
-      rad.addColorStop(1, isGold ? 'rgba(245, 158, 11, 0.22)' : 'rgba(56, 189, 248, 0.18)');
-      ctx.fillStyle = rad;
-      ctx.fillRect(0, 0, w, h);
+      // (1) 6区下りの常時・薄い風切り線（画面外周から放射状に流れる繊細な疾走感）
+      if (wind > 0) {
+        const windCount = 20;
+        const windTick = Math.floor(simTimeSec * 18);
+        ctx.save();
+        ctx.strokeStyle = `rgba(224, 242, 254, ${0.26 * wind / 0.45})`;
+        for (let i = 0; i < windCount; i++) {
+          const angle = (i / windCount) * Math.PI * 2 + ((windTick * 0.13 + i * 0.31) % 0.18);
+          const downAvoid = Math.sin(angle) > 0.35 ? 1.55 : 1.0;
+          const rInner = Math.min(w, h) * (0.48 + ((i * 5 + windTick) % 4) * 0.045) * downAvoid;
+          const rOuter = Math.max(w, h) * 0.98;
+          ctx.lineWidth = (i % 4 === 0) ? 1.5 : 0.9;
+          ctx.beginPath();
+          ctx.moveTo(cx + Math.cos(angle) * rInner, cy + Math.sin(angle) * rInner);
+          ctx.lineTo(cx + Math.cos(angle) * rOuter, cy + Math.sin(angle) * rOuter);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
 
-      const lineCount = 24;
-      const pulse = Math.floor(simTimeSec * 14);
-      ctx.strokeStyle = isGold ? 'rgba(254, 243, 199, 0.55)' : 'rgba(224, 242, 254, 0.45)';
+      // (2) 特殊能力発動時（「山の神」「下りの神」「スパート」等）の強化集中線＆オーラ
+      if (boostB > 0.02) {
+        const isGold = activeAbility && (activeAbility.category === 'special' || activeAbility.category === 'talent');
+        ctx.save();
+        ctx.globalAlpha = boostB;
 
-      for (let i = 0; i < lineCount; i++) {
-        const angle = (i / lineCount) * Math.PI * 2 + ((pulse * 0.15 + i * 0.29) % 0.16);
-        const rInner = Math.min(w, h) * (0.38 + ((i * 7 + pulse) % 5) * 0.035);
-        const rOuter = Math.max(w, h) * 0.9;
-        ctx.lineWidth = (i % 3 === 0) ? 2.0 : 1.0;
-        ctx.beginPath();
-        ctx.moveTo(cx + Math.cos(angle) * rInner, cy + Math.sin(angle) * rInner);
-        ctx.lineTo(cx + Math.cos(angle) * rOuter, cy + Math.sin(angle) * rOuter);
-        ctx.stroke();
+        const rad = ctx.createRadialGradient(cx, cy, w * 0.34, cx, cy, h * 0.74);
+        rad.addColorStop(0, 'rgba(255,255,255,0)');
+        rad.addColorStop(1, isGold ? 'rgba(245, 158, 11, 0.30)' : 'rgba(56, 189, 248, 0.24)');
+        ctx.fillStyle = rad;
+        ctx.fillRect(0, 0, w, h);
+
+        const lineCount = isGold ? 34 : 28;
+        const pulse = Math.floor(simTimeSec * 18);
+        ctx.strokeStyle = isGold ? 'rgba(254, 243, 199, 0.72)' : 'rgba(224, 242, 254, 0.62)';
+
+        for (let i = 0; i < lineCount; i++) {
+          const angle = (i / lineCount) * Math.PI * 2 + ((pulse * 0.17 + i * 0.29) % 0.16);
+          const downAvoid = Math.sin(angle) > 0.35 ? 1.65 : 1.0;
+          const rInner = Math.min(w, h) * (0.40 + ((i * 7 + pulse) % 5) * 0.036) * downAvoid;
+          const rOuter = Math.max(w, h) * 0.98;
+          ctx.lineWidth = (i % 3 === 0) ? 2.6 : 1.3;
+          ctx.beginPath();
+          ctx.moveTo(cx + Math.cos(angle) * rInner, cy + Math.sin(angle) * rInner);
+          ctx.lineTo(cx + Math.cos(angle) * rOuter, cy + Math.sin(angle) * rOuter);
+          ctx.stroke();
+        }
+        ctx.restore();
       }
     }
   }
 
-  return { Renderer };
+  return { Renderer, getSlopeProfile };
 })();
