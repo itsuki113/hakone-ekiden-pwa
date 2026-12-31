@@ -2,38 +2,18 @@
 window.HAKONE_UI = window.HAKONE_UI || {};
 
 window.HAKONE_UI.RaceCanvasRenderer = (() => {
-  function getEnvironmentPalette(course) {
-    const sec = course?.sectionNumber || 1;
-    if (sec === 6) {
-      return {
-        skyTop: '#60a5fa',
-        skyBottom: '#e0f2fe',
-        mountainFar: '#64748b',
-        sidewalk: '#cbd5e1',
-        foliage: '#3f6212',
-        horizonRatio: 0.27
-      };
-    }
-    if (sec === 5) {
-      // 5区山上り：やや高めの地平線で登坂感＋冬晴れの空
-      return {
-        skyTop: '#38bdf8',
-        skyBottom: '#e0f2fe',
-        mountainFar: '#365314',
-        sidewalk: '#94a3b8',
-        foliage: '#166534',
-        horizonRatio: 0.25
-      };
-    }
-    // 冬の澄んだ晴天（参考写真のような明るい昼の駅伝ロード）
-    return {
-      skyTop: '#60a5fa',
-      skyBottom: '#f0f9ff',
-      mountainFar: '#94a3b8',
-      sidewalk: '#cbd5e1',
-      foliage: '#4d5d42',
-      horizonRatio: 0.26
-    };
+  // 全10区間で共通の背景・環境パレット（参考写真ベースの明るい冬晴れ）
+  const SHARED_ENV = {
+    skyTop: '#60a5fa',
+    skyBottom: '#f0f9ff',
+    mountainFar: '#94a3b8',
+    sidewalk: '#cbd5e1',
+    foliage: '#4d5d42',
+    horizonRatio: 0.26
+  };
+
+  function getEnvironmentPalette() {
+    return SHARED_ENV;
   }
 
   class Renderer {

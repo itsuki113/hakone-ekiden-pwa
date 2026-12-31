@@ -536,7 +536,7 @@ window.HAKONE_ENGINE.Race = (() => {
         // タスキ受け取り時の先頭との差（0〜320秒程度）
         const baseTeamGap = save.seeds.hakone ? 115 : 190;
         handoffGapSec = Math.max(0, Math.round(baseTeamGap + (Math.random() - 0.35) * 260));
-        handoffRank = clamp(Math.round(1 + handoffGapSec / 26), 1, 20);
+        handoffRank = handoffGapSec === 0 ? 1 : clamp(Math.round(1 + handoffGapSec / 26), 2, 20);
         // 現先頭チームの当該区間走者タイム（中位〜上位ライバル＋稀に箱根特有のブレーキ展開）
         const leaderIdx = Math.min(rivals.length - 1, Math.floor(Math.random() * 8) + 4);
         const isMountain5 = course.id === 'hakone_5';
@@ -549,8 +549,10 @@ window.HAKONE_ENGINE.Race = (() => {
         if (gapAfter <= 0 && handoffGapSec > 0) {
           overtookToFirst = true;
           finishTeamPos = 1;
+        } else if (gapAfter <= 0) {
+          finishTeamPos = 1;
         } else {
-          finishTeamPos = clamp(Math.round(1 + Math.max(0, gapAfter) / 26), 1, 20);
+          finishTeamPos = clamp(Math.round(1 + gapAfter / 26), 2, 20);
         }
       }
     }

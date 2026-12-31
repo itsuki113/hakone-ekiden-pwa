@@ -748,7 +748,10 @@ window.HAKONE_UI.Screens = (() => {
       }
 
       if (state.finished) {
-        hudAbility.textContent = `🏁 FINISH! 区間${raceResult.rank}位（${F.formatTime(raceResult.run.finalTimeSec)}）`;
+        const posLabel = raceResult.course.sectionNumber === 1
+          ? `区間${raceResult.rank}位`
+          : `通過${state.endRank}位（区間${raceResult.rank}位）`;
+        hudAbility.textContent = `🏁 FINISH! ${posLabel}・${F.formatTime(raceResult.run.finalTimeSec)}`;
         hudAbility.classList.remove('hidden');
         finishTimer = setTimeout(cleanupAndFinish, 900);
         return;
