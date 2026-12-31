@@ -840,10 +840,12 @@ window.HAKONE_ENGINE.Race = (() => {
 
     return {
       eventTitle,
+      playerName: save.name,
       selected: true,
       selection,
       course,
       run,
+      rivals,
       rank,
       totalRunners: 20,
       marginOverSecondSec,

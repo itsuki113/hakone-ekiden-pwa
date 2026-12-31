@@ -205,6 +205,52 @@
     <div id="modal-overlay" class="modal-overlay hidden" role="dialog" aria-modal="true">
       <div id="modal-content" class="modal-sheet"></div>
     </div>
+
+    <!-- 一人称視点レースアニメーション（HTML5 2D Canvas + HUD） -->
+    <div id="race-anim-overlay" class="race-anim-overlay hidden" aria-label="箱根駅伝レースアニメーション">
+      <canvas id="race-anim-canvas" class="race-anim-canvas"></canvas>
+
+      <div class="race-hud-top">
+        <div class="race-hud-row">
+          <span id="hud-section-name" class="hud-section">箱根駅伝 1区</span>
+          <span id="hud-rank" class="hud-rank">1位 / 20</span>
+        </div>
+        <div class="race-hud-stats">
+          <div class="hud-stat-box">
+            <span class="hud-label">残り距離</span>
+            <strong id="hud-remaining" class="hud-val">21.3 km</strong>
+          </div>
+          <div class="hud-stat-box">
+            <span class="hud-label">現在ペース</span>
+            <strong id="hud-pace" class="hud-val">2:55 /km</strong>
+          </div>
+          <div class="hud-stat-box">
+            <span class="hud-label">前 / 後</span>
+            <strong id="hud-gaps" class="hud-val">先頭 / -0.0s</strong>
+          </div>
+        </div>
+      </div>
+
+      <div class="race-hud-banners">
+        <div id="hud-ability-banner" class="hud-ability-banner hidden"></div>
+        <div id="hud-overtake-banner" class="hud-overtake-banner hidden"></div>
+      </div>
+
+      <div class="race-hud-bottom">
+        <div class="race-progress-wrap">
+          <span class="race-prog-label">START</span>
+          <div class="progress-track race-prog-track">
+            <div id="hud-progress-bar" class="progress-fill race-prog-fill" style="width: 0%"></div>
+          </div>
+          <span class="race-prog-label">GOAL</span>
+        </div>
+        <div class="race-controls">
+          <button id="btn-race-1x" class="btn-race-ctrl active" type="button">1x</button>
+          <button id="btn-race-2x" class="btn-race-ctrl" type="button">2x</button>
+          <button id="btn-race-skip" class="btn-race-ctrl btn-race-skip" type="button">スキップ ⏭</button>
+        </div>
+      </div>
+    </div>
   </div>
 
   <!-- データ層（独立モジュール・JSON互換） -->
@@ -220,10 +266,12 @@
   <script src="./js/engine/calendarEngine.js"></script>
   <script src="./js/engine/trainingEngine.js"></script>
   <script src="./js/engine/raceEngine.js"></script>
+  <script src="./js/engine/raceReplayModel.js"></script>
   <script src="./js/engine/eventEngine.js"></script>
 
   <!-- UI層 -->
   <script src="./js/ui/formatters.js"></script>
+  <script src="./js/ui/raceCanvasRenderer.js"></script>
   <script src="./js/ui/screens.js"></script>
   <script src="./js/ui/debugPanel.js"></script>
   <script src="./js/ui/app.js"></script>

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'hakone-road-mvp-v8';
+const CACHE_NAME = 'hakone-road-mvp-v9';
 const ASSETS = [
   './',
   './index.html',
@@ -16,8 +16,10 @@ const ASSETS = [
   './js/engine/calendarEngine.js',
   './js/engine/trainingEngine.js',
   './js/engine/raceEngine.js',
+  './js/engine/raceReplayModel.js',
   './js/engine/eventEngine.js',
   './js/ui/formatters.js',
+  './js/ui/raceCanvasRenderer.js',
   './js/ui/screens.js',
   './js/ui/debugPanel.js',
   './js/ui/app.js'

@@ -23,6 +23,31 @@ window.HAKONE_UI.Screens = (() => {
     $('modal-content').innerHTML = '';
   }
 
+  const SURNAMES = [
+    '高橋', '佐藤', '鈴木', '田中', '伊藤', '渡辺', '山本', '中村', '小林', '加藤',
+    '吉田', '山田', '佐々木', '山口', '松本', '井上', '木村', '林', '斎藤', '清水',
+    '山崎', '森', '池田', '橋本', '阿部', '石川', '中島', '前田', '藤田', '小川'
+  ];
+  const GIVEN_NAMES = [
+    '翔太', '陽翔', '蓮', '颯太', '蒼空', '大翔', '悠真', '健太', '陸', '拓海',
+    '奏太', '海斗', '大和', '翼', '颯', '直樹', '優斗', '航平', '涼介', '晃平',
+    '春樹', '俊介', '悠斗', '瑛太', '樹', '隼人', '大輔', '誠', '圭佑', '颯真'
+  ];
+
+  function generateRandomRunnerName() {
+    const s = SURNAMES[Math.floor(Math.random() * SURNAMES.length)];
+    const g = GIVEN_NAMES[Math.floor(Math.random() * GIVEN_NAMES.length)];
+    return `${s} ${g}`;
+  }
+
+  function formatPace(secPerKm) {
+    if (!secPerKm || !Number.isFinite(secPerKm)) return '--:-- /km';
+    const rounded = Math.round(secPerKm);
+    const m = Math.floor(rounded / 60);
+    const s = String(rounded % 60).padStart(2, '0');
+    return `${m}:${s} /km`;
+  }
+
   function renderAbilityChip(ab) {
     if (!ab) return '';
     const cls = ab.category === 'special' ? 'special' : ab.category === 'talent' ? 'talent' : '';
@@ -214,10 +239,11 @@ window.HAKONE_UI.Screens = (() => {
     }
   }
 
-  // 新規育成モーダル（4シナリオ選択・成長タイプは完全ランダム）
+  // 新規育成モーダル（4シナリオ選択・成長タイプは完全ランダム・名前自動生成）
   function openNewGameModal(onStart) {
     const scenarios = window.HAKONE_DATA.SCENARIOS;
     let selectedScenarioId = 'scenario_01';
+    const autoName = generateRandomRunnerName();
 
     openModal(`
       <div class="modal-title-row">
@@ -225,8 +251,11 @@ window.HAKONE_UI.Screens = (() => {
         <button id="modal-close-x" class="btn-mini">✕</button>
       </div>
       <div class="form-field">
-        <label for="input-runner-name">選手名</label>
-        <input id="input-runner-name" class="text-input" type="text" maxlength="16" value="青藍 翔太" placeholder="選手名を入力">
+        <label for="input-runner-name">選手名（自動生成・変更可）</label>
+        <div class="name-input-row">
+          <input id="input-runner-name" class="text-input" type="text" maxlength="16" value="${F.escapeHtml(autoName)}" placeholder="選手名を入力">
+          <button id="btn-reroll-name" type="button" class="btn-reroll-name">🎲 自動生成</button>
+        </div>
       </div>
       <div class="detail-box">
         🎲 <strong>成長タイプ（超早熟〜大器晩成）</strong>は入部時に完全ランダムで決定されます。
@@ -254,6 +283,9 @@ window.HAKONE_UI.Screens = (() => {
     `);
 
     $('modal-close-x').onclick = closeModal;
+    $('btn-reroll-name').onclick = () => {
+      $('input-runner-name').value = generateRandomRunnerName();
+    };
     document.querySelectorAll('[data-sc-pick]').forEach((btn) => {
       btn.onclick = () => {
         selectedScenarioId = btn.getAttribute('data-sc-pick');
@@ -263,7 +295,7 @@ window.HAKONE_UI.Screens = (() => {
     });
 
     $('btn-start-career').onclick = () => {
-      const name = $('input-runner-name').value.trim() || '青藍 翔太';
+      const name = $('input-runner-name').value.trim() || generateRandomRunnerName();
       closeModal();
       onStart({ name, scenarioId: selectedScenarioId });
     };
@@ -325,14 +357,9 @@ window.HAKONE_UI.Screens = (() => {
     });
   }
 
-  // 記録会選択モーダル
+  // 記録会選択モーダル（予想タイムは非表示）
   function openMeetModal(save, onPickMeet) {
-    const Race = window.HAKONE_ENGINE.Race;
-    const targets = ['m5000', 'm10000'].map((id) => {
-      const c = window.HAKONE_DATA.COURSES[id];
-      const est = Race.simulateRun(save.stats, save.abilities, save.fatigue, c, { deterministic: true });
-      return { course: c, estTime: est.finalTimeSec };
-    });
+    const targets = ['m5000', 'm10000'].map((id) => window.HAKONE_DATA.COURSES[id]);
 
     openModal(`
       <div class="modal-title-row">
@@ -344,7 +371,7 @@ window.HAKONE_UI.Screens = (() => {
         自己ベスト更新・EXP獲得・直近2ヶ月以内の<strong>代表選考ボーナス</strong>が得られます。
       </div>
       <div class="list-stack">
-        ${targets.map(({ course, estTime }) => `
+        ${targets.map((course) => `
           <button class="menu-card" data-meet-id="${course.id}">
             <div class="menu-card-top">
               <span class="menu-card-name">${F.escapeHtml(course.name)} 記録会</span>
@@ -352,7 +379,6 @@ window.HAKONE_UI.Screens = (() => {
             </div>
             <div class="menu-card-desc">${F.escapeHtml(course.description)}</div>
             <div class="menu-card-meta">
-              <span class="meta-gain">予想タイム目安：${F.formatTime(estTime)}</span>
               <span class="meta-exp">現在PB：${F.formatTime(save.personalBests[course.pbKey])}</span>
             </div>
           </button>
@@ -474,10 +500,9 @@ window.HAKONE_UI.Screens = (() => {
     });
   }
 
-  // 関東インカレ 種目選択モーダル（5000m / 10000m / ハーフ＋参加標準記録）
+  // 関東インカレ 種目選択モーダル（5000m / 10000m / ハーフ＋参加標準記録・予想タイム非表示）
   function openKantoICModal(save, onPickDistance) {
     const Cal = window.HAKONE_ENGINE.Calendar;
-    const Race = window.HAKONE_ENGINE.Race;
     const elig = Cal.getKantoICEligibility(save);
     const items = [
       { id: 'm5000', name: '5000m', std: elig.standards.m5000.label, ok: elig.m5000, pb: save.personalBests.m5000 },
@@ -495,8 +520,6 @@ window.HAKONE_UI.Screens = (() => {
       </div>
       <div class="list-stack">
         ${items.map((it) => {
-          const c = window.HAKONE_DATA.COURSES[it.id];
-          const est = Race.simulateRun(save.stats, save.abilities, save.fatigue, c, { deterministic: true });
           const pbText = it.id === 'half'
             ? `ハーフPB ${F.formatTime(save.personalBests.half)} / 10000mPB ${F.formatTime(save.personalBests.m10000)}`
             : `現在PB ${F.formatTime(it.pb)}`;
@@ -510,7 +533,6 @@ window.HAKONE_UI.Screens = (() => {
               </div>
               <div class="menu-card-desc">参加標準：${F.escapeHtml(it.std)}</div>
               <div class="menu-card-meta">
-                <span class="meta-gain">予想 ${F.formatTime(est.finalTimeSec)}</span>
                 <span style="color:#9fb3cc">${pbText}</span>
               </div>
             </button>
@@ -529,7 +551,7 @@ window.HAKONE_UI.Screens = (() => {
     });
   }
 
-  // 出雲・全日本 希望区間選択モーダル（〇区のスペシャリスト狙いにも対応）
+  // 出雲・全日本 希望区間選択モーダル（予想タイム・適性スコア非表示）
   function openEkidenSectionModal(save, eventType, onSelectSection) {
     const Race = window.HAKONE_ENGINE.Race;
     const isIzumo = eventType === 'izumo';
@@ -547,12 +569,12 @@ window.HAKONE_UI.Screens = (() => {
       <div class="detail-box">
         希望する区間を選択して出走します。同一年度の三大駅伝すべてで同じ区間（1〜6区）で区間賞を取ると<strong>【〇区のスペシャリスト】</strong>を獲得！
       </div>
-      <button id="btn-ekiden-auto" class="btn btn-primary btn-lg">✨ おすすめにおまかせ（${best.sectionNumber}区）</button>
+      <button id="btn-ekiden-auto" class="btn btn-primary btn-lg">✨ 監督におまかせ</button>
       <div class="list-stack">
         ${sections.map((sec) => {
-          const sim = Race.simulateRun(save.stats, save.abilities, save.fatigue, sec, { deterministic: true });
+          const abEval = Race.evaluateAbilities(save.abilities, sec);
           const tags = F.formatCourseTags(sec.tags).join('・');
-          const abNames = sim.triggeredAbilities.map((a) => a.name).join(' / ');
+          const abNames = abEval.triggered.map((a) => a.name).join(' / ');
           const specHint = (!isIzumo && wonIzumoSec === sec.sectionNumber)
             ? `<span class="pill" style="background:rgba(245,158,11,0.25);color:#fde68a">出雲${sec.sectionNumber}区区間賞済!</span>`
             : '';
@@ -560,11 +582,9 @@ window.HAKONE_UI.Screens = (() => {
             <button class="menu-card" data-ekiden-sec="${sec.sectionNumber}">
               <div class="menu-card-top">
                 <span class="menu-card-name">${sec.sectionNumber}区（${sec.distanceKm}km） ${specHint}</span>
-                <span class="pill">適性 ${sim.weightedScore.toFixed(1)}</span>
               </div>
               <div class="menu-card-desc">${F.escapeHtml(sec.description)}</div>
               <div class="menu-card-meta">
-                <span class="meta-gain">予想 ${F.formatTime(sim.finalTimeSec)}</span>
                 <span style="color:#9fb3cc">特性: ${tags}</span>
                 ${abNames ? `<span class="meta-exp">発動: ${F.escapeHtml(abNames)}</span>` : ''}
               </div>
@@ -588,7 +608,7 @@ window.HAKONE_UI.Screens = (() => {
     });
   }
 
-  // 箱根駅伝 希望区間選択モーダル（12月2週終了時）
+  // 箱根駅伝 希望区間選択モーダル（12月2週終了時・予想タイム・適性スコア非表示）
   function openHakoneSectionModal(save, onSelectSection) {
     const Race = window.HAKONE_ENGINE.Race;
     const sections = window.HAKONE_DATA.HAKONE_SECTIONS;
@@ -599,22 +619,20 @@ window.HAKONE_UI.Screens = (() => {
       </div>
       <div class="detail-box">
         1月1週の箱根駅伝に向けて希望区間（1〜10区）を選択してください。<br>
-        適性スコアと発動する特殊能力を参考に、最も輝ける区間を狙おう！
+        各区間の特徴と発動する特殊能力を参考に、最も輝ける区間を狙おう！
       </div>
       <div class="list-stack">
         ${sections.map((sec) => {
-          const sim = Race.simulateRun(save.stats, save.abilities, 0, sec, { deterministic: true });
+          const abEval = Race.evaluateAbilities(save.abilities, sec);
           const tags = F.formatCourseTags(sec.tags).join('・');
-          const abNames = sim.triggeredAbilities.map((a) => a.name).join(' / ');
+          const abNames = abEval.triggered.map((a) => a.name).join(' / ');
           return `
             <button class="menu-card" data-hakone-sec="${sec.sectionNumber}">
               <div class="menu-card-top">
                 <span class="menu-card-name">${sec.sectionNumber}区（${sec.distanceKm}km）</span>
-                <span class="pill">適性 ${sim.weightedScore.toFixed(1)}</span>
               </div>
               <div class="menu-card-desc">${F.escapeHtml(sec.shortProfile)}</div>
               <div class="menu-card-meta">
-                <span class="meta-gain">予想 ${F.formatTime(sim.finalTimeSec)}</span>
                 <span style="color:#9fb3cc">特性: ${tags}</span>
                 ${abNames ? `<span class="meta-exp">発動: ${F.escapeHtml(abNames)}</span>` : ''}
               </div>
@@ -633,8 +651,114 @@ window.HAKONE_UI.Screens = (() => {
     });
   }
 
+  // 一人称視点レースアニメーション再生コントローラ
+  function playHakoneRaceAnimation(raceResult, onFinish) {
+    const overlay = $('race-anim-overlay');
+    const canvas = $('race-anim-canvas');
+    const hudSection = $('hud-section-name');
+    const hudRank = $('hud-rank');
+    const hudRemaining = $('hud-remaining');
+    const hudPace = $('hud-pace');
+    const hudGaps = $('hud-gaps');
+    const hudAbility = $('hud-ability-banner');
+    const hudOvertake = $('hud-overtake-banner');
+    const hudProg = $('hud-progress-bar');
+    const btn1x = $('btn-race-1x');
+    const btn2x = $('btn-race-2x');
+    const btnSkip = $('btn-race-skip');
+
+    overlay.classList.remove('hidden');
+
+    const model = window.HAKONE_ENGINE.RaceReplayModel.create(raceResult);
+    const renderer = new window.HAKONE_UI.RaceCanvasRenderer.Renderer(canvas, {
+      cameraMode: 'first_person'
+    });
+
+    let speedMult = 1;
+    let simTime = 0;
+    let lastTs = null;
+    let rafId = null;
+    let finishTimer = null;
+    let ended = false;
+
+    const setSpeed = (mult) => {
+      speedMult = mult;
+      btn1x.classList.toggle('active', mult === 1);
+      btn2x.classList.toggle('active', mult === 2);
+    };
+    setSpeed(1);
+
+    const onResize = () => renderer.resize();
+    window.addEventListener('resize', onResize);
+
+    const cleanupAndFinish = () => {
+      if (ended) return;
+      ended = true;
+      if (rafId) cancelAnimationFrame(rafId);
+      if (finishTimer) clearTimeout(finishTimer);
+      window.removeEventListener('resize', onResize);
+      overlay.classList.add('hidden');
+      onFinish();
+    };
+
+    btn1x.onclick = () => setSpeed(1);
+    btn2x.onclick = () => setSpeed(2);
+    btnSkip.onclick = cleanupAndFinish;
+
+    hudSection.textContent = `${raceResult.course.name}（${raceResult.course.distanceKm}km）`;
+
+    const tick = (ts) => {
+      if (ended) return;
+      if (lastTs === null) lastTs = ts;
+      const dt = Math.min(0.08, (ts - lastTs) / 1000);
+      lastTs = ts;
+
+      simTime = Math.min(model.durationSec, simTime + dt * speedMult);
+      const state = model.getFrameState(simTime);
+      renderer.render(state);
+
+      // HUD更新
+      const p = state.player;
+      hudRank.textContent = `${p.rank}位 / ${p.totalRunners}`;
+      hudRemaining.textContent = p.remainingM >= 1000
+        ? `${(p.remainingM / 1000).toFixed(2)} km`
+        : `${Math.round(p.remainingM)} m`;
+      hudPace.textContent = formatPace(p.paceSecPerKm);
+
+      const aheadStr = p.aheadGapSec === null ? '先頭' : `前+${p.aheadGapSec.toFixed(1)}s`;
+      const behindStr = p.behindGapSec === null ? '最後尾' : `後-${p.behindGapSec.toFixed(1)}s`;
+      hudGaps.textContent = `${aheadStr} / ${behindStr}`;
+      hudProg.style.width = `${(state.progress * 100).toFixed(1)}%`;
+
+      if (p.activeAbility) {
+        hudAbility.textContent = `⚡ ${p.activeAbility.name} 発動！`;
+        hudAbility.classList.remove('hidden');
+      } else {
+        hudAbility.classList.add('hidden');
+      }
+
+      if (p.overtakeBanner) {
+        hudOvertake.textContent = p.overtakeBanner;
+        hudOvertake.classList.remove('hidden');
+      } else {
+        hudOvertake.classList.add('hidden');
+      }
+
+      if (state.finished) {
+        hudAbility.textContent = `🏁 FINISH! 区間${raceResult.rank}位（${F.formatTime(raceResult.run.finalTimeSec)}）`;
+        hudAbility.classList.remove('hidden');
+        finishTimer = setTimeout(cleanupAndFinish, 900);
+        return;
+      }
+
+      rafId = requestAnimationFrame(tick);
+    };
+
+    rafId = requestAnimationFrame(tick);
+  }
+
   // 大会・記録会結果モーダル
-  function openRaceResultModal(result, onContinue) {
+  function openRaceResultModal(result, onContinue, onReplay) {
     const course = result.course;
     const tags = F.formatCourseTags(course.tags).join(' / ');
 
@@ -716,9 +840,18 @@ window.HAKONE_UI.Screens = (() => {
         <h3 class="modal-title">🏁 ${F.escapeHtml(result.eventTitle)}</h3>
       </div>
       ${bodyHtml}
-      <button id="btn-race-next" class="btn btn-primary btn-lg">次へ進む</button>
+      <div class="list-stack">
+        ${onReplay ? `<button id="btn-race-replay" class="btn btn-secondary btn-lg">🎬 レース映像をもう一度見る</button>` : ''}
+        <button id="btn-race-next" class="btn btn-primary btn-lg">次へ進む</button>
+      </div>
     `);
 
+    if (onReplay && $('btn-race-replay')) {
+      $('btn-race-replay').onclick = () => {
+        closeModal();
+        onReplay();
+      };
+    }
     $('btn-race-next').onclick = () => {
       closeModal();
       onContinue();
@@ -936,6 +1069,7 @@ window.HAKONE_UI.Screens = (() => {
     openKantoICModal,
     openEkidenSectionModal,
     openHakoneSectionModal,
+    playHakoneRaceAnimation,
     openRaceResultModal,
     openEventModal,
     openInjuryAlertModal,

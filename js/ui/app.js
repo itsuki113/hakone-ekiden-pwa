@@ -156,9 +156,23 @@
     const isFinal = Cal.isFinalTurn(currentSave.turn);
     Storage.saveCurrentSave(currentSave);
     refreshTraining();
-    Screens.openRaceResultModal(result, () => {
-      completeWeekAndAdvance({ allowRandomEvent: false, wasFinalRace: isFinal });
-    });
+
+    const showResultModal = () => {
+      const replayFn = (eventType === 'hakone' && result.selected && result.run)
+        ? () => Screens.playHakoneRaceAnimation(result, showResultModal)
+        : null;
+      Screens.openRaceResultModal(
+        result,
+        () => completeWeekAndAdvance({ allowRandomEvent: false, wasFinalRace: isFinal }),
+        replayFn
+      );
+    };
+
+    if (eventType === 'hakone' && result.selected && result.run) {
+      Screens.playHakoneRaceAnimation(result, showResultModal);
+    } else {
+      showResultModal();
+    }
   }
 
   function startNewCareer({ name, scenarioId }) {
