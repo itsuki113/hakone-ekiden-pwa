@@ -1,6 +1,7 @@
 // 箱根駅伝レースリプレイ・空間位置シミュレーションモデル（描画・カメラ非依存）
-// タスキ受渡時順位(handoffRank)〜通過順位(finishTeamPos)をデータと100%完全一致させ、
-// 5区(20.8km)＝1倍速で約30秒（従来の2倍速を標準速度化）で再生する。
+// 全ライバルをプレイヤーとの相対距離(startRel -> endRel)の単調補間で管理するため、
+// スタート(t=0)からゴール(t=end)の全フレームでタスキ受渡順位(handoffRank)〜通過順位(finishTeamPos)と
+// 100%矛盾なく推移する。5区(20.8km)＝1xで約30秒（従来の2倍速を標準化）。
 window.HAKONE_ENGINE = window.HAKONE_ENGINE || {};
 
 window.HAKONE_ENGINE.RaceReplayModel = (() => {
@@ -21,7 +22,6 @@ window.HAKONE_ENGINE.RaceReplayModel = (() => {
     return Math.max(min, Math.min(max, v));
   }
 
-  // s in [0, 1] -> 単調増加な進行率（f(0)=0, f(1)=1）
   function progressCurve(s, kick) {
     if (s <= 0) return 0;
     if (s >= 1) return 1;
@@ -46,7 +46,7 @@ window.HAKONE_ENGINE.RaceReplayModel = (() => {
     const run = raceResult.run;
     const totalDistM = Math.round(course.distanceKm * 1000);
     const playerFinalTime = run.finalTimeSec;
-    const avgSpeed = totalDistM / playerFinalTime; // m/s
+    const avgSpeed = totalDistM / playerFinalTime;
     const secNum = course.sectionNumber || 1;
     const isMassStart = secNum === 1;
 
@@ -71,7 +71,6 @@ window.HAKONE_ENGINE.RaceReplayModel = (() => {
       boostWindows.push({ start: 0.76, end: 0.96, ability: { name: 'ラストスパート', category: 'normal' } });
     }
 
-    // データと100%一致させるスタート順位（タスキ受渡時）とゴール順位（通過時）
     const totalRunners = 20;
     const startRank = isMassStart ? 1 : clamp(raceResult.handoffRank || 1, 1, totalRunners);
     const endRank = isMassStart
@@ -82,9 +81,8 @@ window.HAKONE_ENGINE.RaceReplayModel = (() => {
     const aheadStartCount = startRank - 1;
     const aheadEndCount = endRank - 1;
 
-    // 19名のライバルを4グループに正確に振り分け、t=0とt=endの順位を数学的に厳密保証
     const stayAheadCount = Math.min(aheadStartCount, aheadEndCount);
-    const overtakenCount = Math.max(0, aheadStartCount - aheadEndCount); // プレイヤーが追い抜く人数
+    const overtakenCount = Math.max(0, aheadStartCount - aheadEndCount); // レース中にプレイヤーが抜く人数
     const overtakesCount = Math.max(0, aheadEndCount - aheadStartCount); // プレイヤーを抜いていく人数
     const stayBehindCount = (totalRunners - 1) - stayAheadCount - overtakenCount - overtakesCount;
 
@@ -95,9 +93,9 @@ window.HAKONE_ENGINE.RaceReplayModel = (() => {
       id: 'player',
       name: raceResult.playerName || '選手',
       isPlayer: true,
-      startDist: 0,
-      endDist: totalDistM,
-      kick: playerKick,
+      startRel: 0,
+      endRel: 0,
+      easePower: 1.0,
       baseLane: 0.04,
       passSide: 0,
       phaseOffset: 0,
@@ -106,12 +104,12 @@ window.HAKONE_ENGINE.RaceReplayModel = (() => {
     });
 
     const maxAheadStartM = Math.max(
-      aheadStartCount * 16,
+      aheadStartCount * 18,
       handoffGapSec > 0 ? handoffGapSec * avgSpeed : aheadStartCount * 22
     );
 
     let rivalIdx = 0;
-    function pushRival(startDist, endDist, kick) {
+    function pushRival(startRel, endRel, easePower = 1.0) {
       const palette = RIVAL_PALETTES[rivalIdx % RIVAL_PALETTES.length];
       const baseLane = laneSlots[rivalIdx % laneSlots.length];
       const passSide = baseLane < 0 ? -1 : 1;
@@ -119,9 +117,9 @@ window.HAKONE_ENGINE.RaceReplayModel = (() => {
         id: `rival_${rivalIdx + 1}`,
         name: `ライバル${rivalIdx + 1}`,
         isPlayer: false,
-        startDist,
-        endDist,
-        kick,
+        startRel,
+        endRel,
+        easePower,
         baseLane,
         passSide,
         phaseOffset: (rivalIdx * 1.17) % (Math.PI * 2),
@@ -132,51 +130,49 @@ window.HAKONE_ENGINE.RaceReplayModel = (() => {
     }
 
     if (isMassStart) {
-      // 1区：全20名が一斉スタート(startDist = 0)し、ゴール時に区間順位(endRank)と一致
+      // 1区：全20名が一斉スタート(startRel = 0)し、ゴール時に区間順位(endRank)へ滑らかに収束
       for (let i = 0; i < aheadEndCount; i++) {
-        const marginM = 12 + (aheadEndCount - i) * 18;
-        pushRival(0, totalDistM + marginM, -0.02 + (i % 3) * 0.02);
+        pushRival(0, 14 + (aheadEndCount - i) * 20, 0.9 + (i % 3) * 0.12);
       }
       const behindEndCount = (totalRunners - 1) - aheadEndCount;
       for (let i = 0; i < behindEndCount; i++) {
-        const marginM = 10 + (i + 1) * 16;
-        // 序盤は少し前を走ってからプレイヤーに抜かれる展開も含める
-        pushRival(0, totalDistM - marginM, -0.06 - (i % 3) * 0.02);
+        pushRival(0, -(14 + (i + 1) * 18), 0.95 + (i % 3) * 0.12);
       }
     } else {
-      // 2〜10区：スタート時点で前方に厳密に aheadStartCount 名、後方に 19 - aheadStartCount 名
-      // (A) 最後まで前を走るライバル（最先頭は handoffGapSec 相当の距離差）
+      // 2〜10区：全時刻で矛盾しない相対距離モデル
+      // (A) 最後まで前方を走るライバル（常に relDist > 0）
       for (let i = 0; i < stayAheadCount; i++) {
-        const frac = stayAheadCount === 1 ? 1.0 : (0.45 + 0.55 * ((i + 1) / stayAheadCount));
-        const sDist = Math.max(18, maxAheadStartM * frac);
-        const eDist = totalDistM + Math.max(15, sDist * (0.65 + (i % 3) * 0.12));
-        pushRival(sDist, eDist, ((i % 3) - 1) * 0.02);
+        const frac = stayAheadCount === 1 ? 1.0 : (0.40 + 0.60 * ((i + 1) / stayAheadCount));
+        const sRel = Math.max(20, maxAheadStartM * frac);
+        const eRel = Math.max(16, sRel * (0.65 + (i % 3) * 0.12));
+        pushRival(sRel, eRel, 1.0);
       }
 
-      // (B) プレイヤーがレース中に次々追い抜くライバル（startDist > 0, endDist < totalDistM）
+      // (B) プレイヤーがレース中に順番に追い抜くライバル（startRel > 0 -> endRel < 0）
+      // 1人ずつ均等なタイミング（序盤〜終盤スパート帯）で画面内に入って追い抜けるように設計
       for (let i = 0; i < overtakenCount; i++) {
-        const frac = (i + 1) / (overtakenCount + 1);
-        // 1位スタートから逆転するケースでは最先頭距離もカバー
-        const upperM = (stayAheadCount === 0 && i === overtakenCount - 1)
-          ? maxAheadStartM
-          : Math.min(maxAheadStartM * 0.85, 18 + frac * Math.min(maxAheadStartM, 340));
-        const sDist = Math.max(10 + i * 8, upperM);
-        const eDist = totalDistM - (14 + (overtakenCount - i) * 22);
-        pushRival(sDist, eDist, -0.04);
+        const passAt = 0.14 + 0.78 * ((i + 0.5) / overtakenCount); // 追い抜きタイミング 0.14..0.92
+        const sRel = (stayAheadCount === 0 && i === overtakenCount - 1)
+          ? Math.min(maxAheadStartM, 260)
+          : Math.min(maxAheadStartM * 0.9, 24 + i * 32);
+        // relDist(passAt) = 0 となるように endRel を算出 -> sRel + (eRel - sRel) * passAt = 0
+        const eRel = -Math.max(12, sRel * ((1 - passAt) / passAt));
+        pushRival(sRel, eRel, 1.0);
       }
 
-      // (C) 後方からプレイヤーを追い抜いていくライバル（startDist < 0, endDist > totalDistM）
+      // (C) 後方からプレイヤーを追い抜いていくライバル（startRel < 0 -> endRel > 0）
       for (let i = 0; i < overtakesCount; i++) {
-        const sDist = -(14 + (i + 1) * 22);
-        const eDist = totalDistM + (12 + (overtakesCount - i) * 18);
-        pushRival(sDist, eDist, 0.08);
+        const passAt = 0.18 + 0.72 * ((i + 0.5) / overtakesCount);
+        const sRel = -(22 + i * 28);
+        const eRel = Math.max(12, Math.abs(sRel) * ((1 - passAt) / passAt));
+        pushRival(sRel, eRel, 1.0);
       }
 
-      // (D) ずっと後方を走るライバル（startDist < 0, endDist < totalDistM）
+      // (D) 最後まで後方を走るライバル（常に relDist < 0）
       for (let i = 0; i < stayBehindCount; i++) {
-        const sDist = -(16 + (overtakesCount + i + 1) * 24);
-        const eDist = totalDistM - (18 + (overtakenCount + i + 1) * 22);
-        pushRival(sDist, eDist, ((i % 3) - 1) * 0.02);
+        const sRel = -(20 + (overtakesCount + i + 1) * 24);
+        const eRel = -(22 + (overtakenCount + i + 1) * 24);
+        pushRival(sRel, eRel, 1.0);
       }
     }
 
@@ -191,10 +187,21 @@ window.HAKONE_ENGINE.RaceReplayModel = (() => {
       const activeWindow = boostWindows.find((w) => progress >= w.start && progress <= w.end) || null;
       const isBoosting = Boolean(activeWindow);
 
+      const playerDist = totalDistM * progressCurve(progress, playerKick);
+      const playerSpeedMps = Math.max(3.5, avgSpeed * speedFactorCurve(progress, playerKick));
+
       const snapshots = runners.map((r) => {
-        const frac = progressCurve(progress, r.kick);
-        const distance = r.startDist + (r.endDist - r.startDist) * frac;
-        const speedMps = avgSpeed * speedFactorCurve(progress, r.kick) * ((r.endDist - r.startDist) / totalDistM);
+        let distance;
+        let speedMps;
+        if (r.isPlayer) {
+          distance = playerDist;
+          speedMps = playerSpeedMps;
+        } else {
+          const tEase = r.easePower === 1.0 ? progress : Math.pow(progress, r.easePower);
+          const relDist = r.startRel + (r.endRel - r.startRel) * tEase;
+          distance = playerDist + relDist;
+          speedMps = playerSpeedMps;
+        }
 
         const boostCadence = (r.isPlayer && isBoosting) ? 1.14 : 1.0;
         const stridePhase = (clampedSim * r.cadenceHz * boostCadence * Math.PI) + r.phaseOffset;
@@ -207,7 +214,7 @@ window.HAKONE_ENGINE.RaceReplayModel = (() => {
           lane: r.baseLane,
           baseLane: r.baseLane,
           passSide: r.passSide,
-          speedMps: Math.max(3.5, speedMps),
+          speedMps,
           stridePhase,
           palette: r.palette
         };
@@ -226,7 +233,6 @@ window.HAKONE_ENGINE.RaceReplayModel = (() => {
         }
       });
 
-      // 現在距離でソート（t=0はstartRank、t=1はendRankと100%一致）
       const ranked = [...snapshots].sort((a, b) => {
         if (Math.abs(b.distance - a.distance) > 0.0001) return b.distance - a.distance;
         return a.isPlayer ? -1 : b.isPlayer ? 1 : 0;
@@ -241,9 +247,8 @@ window.HAKONE_ENGINE.RaceReplayModel = (() => {
 
       const ahead = playerIdx > 0 ? ranked[playerIdx - 1] : null;
       const behind = playerIdx < ranked.length - 1 ? ranked[playerIdx + 1] : null;
-      const pSpeed = Math.max(3.5, playerSnap.speedMps);
-      const aheadGapSec = ahead ? Math.max(0, (ahead.distance - playerSnap.distance) / pSpeed) : null;
-      const behindGapSec = behind ? Math.max(0, (playerSnap.distance - behind.distance) / pSpeed) : null;
+      const aheadGapSec = ahead ? Math.max(0, (ahead.distance - playerSnap.distance) / playerSpeedMps) : null;
+      const behindGapSec = behind ? Math.max(0, (playerSnap.distance - behind.distance) / playerSpeedMps) : null;
 
       if (progress > 0.01 && progress < 0.995 && currentRank < lastRank) {
         const gained = lastRank - currentRank;
@@ -257,9 +262,7 @@ window.HAKONE_ENGINE.RaceReplayModel = (() => {
       const overtakeBanner = (clampedSim - lastOvertakeSimTime) <= 1.8 ? lastOvertakeNotice : null;
 
       const remainingM = Math.max(0, totalDistM - playerSnap.distance);
-      const paceSecPerKm = 1000 / pSpeed;
-
-      // 2倍速を標準速度化：軽快で心地よい路面スクロール速度
+      const paceSecPerKm = 1000 / playerSpeedMps;
       const visualRate = isBoosting ? 24.0 : 18.0;
       const visualScrollM = clampedSim * visualRate;
 
