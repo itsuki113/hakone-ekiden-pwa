@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#0f2342">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>箱根ロード｜大学駅伝・箱根駅伝 選手育成ゲーム（無料Webアプリ）</title>
+  <meta name="description" content="大学陸上・箱根駅伝をテーマにした4年間の選手育成シミュレーションゲーム（無料・ブラウザ完結PWA）。4校のシナリオ、成長タイプ、初期才能、全10区間の固有称号で箱根の主役を育てよう。">
+  <link rel="canonical" href="https://itsuki113.github.io/hakone-ekiden-pwa/">
+
+  <!-- OGP / SNS Share -->
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="箱根ロード｜大学駅伝 選手育成ゲーム">
+  <meta property="og:locale" content="ja_JP">
+  <meta property="og:url" content="https://itsuki113.github.io/hakone-ekiden-pwa/">
+  <meta property="og:title" content="箱根ロード｜大学駅伝・箱根駅伝 選手育成ゲーム">
+  <meta property="og:description" content="1年4月から4年1月箱根駅伝まで全181週。4つの大学シナリオ・成長タイプ・生まれ持った才能・全10区間の称号に挑む無料ブラウザ育成PWA。">
+  <meta property="og:image" content="https://itsuki113.github.io/hakone-ekiden-pwa/assets/ogp.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="箱根ロード｜大学駅伝・箱根駅伝 選手育成ゲーム">
+  <meta name="twitter:description" content="大学陸上・箱根駅伝をテーマにした4年間の選手育成シミュレーション（無料・スマホ対応PWA）。">
+  <meta name="twitter:image" content="https://itsuki113.github.io/hakone-ekiden-pwa/assets/ogp.png">
+
+  <!-- Structured Data (JSON-LD) -->
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "WebApplication",
+    "name": "箱根ロード｜大学駅伝 選手育成ゲーム",
+    "description": "大学陸上・箱根駅伝をテーマにした4年間（全181週）の選手育成シミュレーションWebアプリ（PWA）。4校のシナリオ・5つの成長タイプ・初期才能・全10区間の条件獲得型特殊能力を搭載。",
+    "url": "https://itsuki113.github.io/hakone-ekiden-pwa/",
+    "applicationCategory": "GameApplication",
+    "operatingSystem": "All",
+    "inLanguage": "ja",
+    "offers": {
+      "@type": "Offer",
+      "price": "0",
+      "priceCurrency": "JPY"
+    },
+    "author": {
+      "@type": "Person",
+      "name": "Itsuki Nishimori",
+      "url": "https://foam-perch-bdd.notion.site/Itsuki-Nishimori-Portfolio-4436a0decb90815fac6cc33e86fb9831"
+    }
+  }
+  </script>
+
+  <link rel="manifest" href="./manifest.json">
+  <link rel="icon" type="image/png" sizes="192x192" href="./assets/icon-192.png">
+  <link rel="apple-touch-icon" href="./assets/icon-192.png">
+  <link rel="stylesheet" href="./css/style.css">
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- 1. タイトル画面 -->
+    <section id="screen-title" class="screen active" aria-label="タイトル画面">
+      <div class="title-hero">
+        <div class="tasuki-ribbon" aria-hidden="true"></div>
+        <div class="title-badge">UNIVERSITY EKIDEN TRAINING MVP</div>
+        <h1 class="title-logo">箱根ロード<span class="title-sub">大学駅伝 選手育成</span></h1>
+        <p class="title-desc">
+          1年4月1週から4年1月1週・箱根駅伝まで全181週。<br>
+          1人のランナーを4年間育て上げ、大手町へ襷を繋げ。
+        </p>
+      </div>
+
+      <div class="title-actions">
+        <button id="btn-new-game" class="btn btn-primary btn-lg">
+          <span class="btn-icon">🏃</span>
+          <span class="btn-text">新規育成をはじめる</span>
+        </button>
+        <button id="btn-continue-game" class="btn btn-secondary btn-lg">
+          <span class="btn-icon">▶️</span>
+          <span class="btn-text">続きから再開</span>
+          <span id="continue-meta" class="btn-sub"></span>
+        </button>
+        <button id="btn-roster" class="btn btn-ghost btn-lg">
+          <span class="btn-icon">📋</span>
+          <span class="btn-text">育成済み選手一覧</span>
+          <span id="roster-count-badge" class="pill">0名</span>
+        </button>
+      </div>
+
+      <footer class="title-footer">
+        <div class="roadmap-note">
+          <span>将来拡張対応：箱根駅伝10名オーダー編成 / 4ストーリー</span>
+        </div>
+      </footer>
+    </section>
+
+    <!-- 2. 育成メイン画面（縦3段レイアウト：上20% / 中45% / 下35%） -->
+    <section id="screen-training" class="screen training-layout" aria-label="育成メイン画面">
+      <!-- 上部（約20%）：日付・疲労・怪我率・EXP・怪我離脱表示 -->
+      <header class="zone-top">
+        <div class="top-bar-row">
+          <div class="date-cluster">
+            <span id="ui-turn-date" class="turn-date">1年 4月 1週</span>
+            <span id="ui-week-tag" class="week-tag">通常練習</span>
+          </div>
+          <div class="top-utils">
+            <span id="ui-turn-progress" class="turn-progress">1/181</span>
+            <button id="btn-debug-toggle" class="btn-mini btn-debug" type="button" title="デバッグパネル">DBG</button>
+            <button id="btn-back-title" class="btn-mini" type="button" title="タイトルへ">🏠</button>
+          </div>
+        </div>
+
+        <div class="metrics-grid">
+          <div class="fatigue-box">
+            <div class="fatigue-header">
+              <span>疲労 <strong id="ui-fatigue-val">0</strong>/100</span>
+              <span id="ui-injury-risk" class="injury-risk">怪我率 0%</span>
+            </div>
+            <div class="progress-track fatigue-track">
+              <div id="ui-fatigue-bar" class="progress-fill" style="width: 0%"></div>
+            </div>
+          </div>
+          <div class="exp-box">
+            <span class="exp-label">所持EXP</span>
+            <strong id="ui-exp-val" class="exp-val">0</strong>
+          </div>
+        </div>
+
+        <div id="ui-injury-banner" class="injury-banner hidden">
+          🩹 怪我離脱中：復帰まであと <strong id="ui-injury-weeks">0</strong> 週（練習不可・大会自動落選）
+        </div>
+      </header>
+
+      <!-- 中央（約45%）：選手簡易情報・シード・PB・5ステータスバー・ログ -->
+      <main class="zone-middle">
+        <div class="runner-summary-card">
+          <div class="runner-header">
+            <div class="runner-identity">
+              <h2 id="ui-runner-name" class="runner-name">箱根 太郎</h2>
+              <div id="ui-seed-badges" class="seed-badges"></div>
+            </div>
+            <div id="ui-hakone-pref" class="pref-chip hidden"></div>
+          </div>
+
+          <div class="pb-strip">
+            <div class="pb-item">
+              <span class="pb-label">5000m</span>
+              <span id="ui-pb-5000" class="pb-val">--:--.-</span>
+            </div>
+            <div class="pb-item">
+              <span class="pb-label">10000m</span>
+              <span id="ui-pb-10000" class="pb-val">--:--.-</span>
+            </div>
+            <div class="pb-item">
+              <span class="pb-label">ハーフ</span>
+              <span id="ui-pb-half" class="pb-val">--:--.-</span>
+            </div>
+          </div>
+
+          <div id="ui-stats-list" class="stats-list"></div>
+
+          <div id="ui-abilities-strip" class="abilities-strip"></div>
+        </div>
+
+        <div id="ui-last-log" class="last-log">育成スタート！</div>
+      </main>
+
+      <!-- 下部（約35%）：片手操作用 行動ボタン群 -->
+      <footer class="zone-bottom">
+        <div id="ui-action-buttons" class="action-grid"></div>
+      </footer>
+
+      <!-- 開閉式デバッグパネル -->
+      <aside id="debug-panel" class="debug-panel hidden" aria-label="デバッグパネル">
+        <div class="debug-header">
+          <strong>🛠️ MVP デバッグパネル</strong>
+          <button id="btn-debug-close" class="btn-mini" type="button">✕</button>
+        </div>
+        <div class="debug-grid">
+          <button data-debug="skip4" class="btn-dbg">+4週スキップ</button>
+          <button data-debug="resetFatigue" class="btn-dbg">疲労リセット</button>
+          <button data-debug="addExp200" class="btn-dbg">EXP +200</button>
+          <button data-debug="boostStats" class="btn-dbg">全ステ +10</button>
+          <button data-debug="healInjury" class="btn-dbg">怪我回復</button>
+          <button data-debug="toggleSeeds" class="btn-dbg">シード権切替</button>
+          <button data-debug="jumpDec2" class="btn-dbg">12月2週へ</button>
+          <button data-debug="jumpFinal" class="btn-dbg">4年12月4週へ</button>
+          <button data-debug="triggerEvent" class="btn-dbg">イベント発火</button>
+        </div>
+      </aside>
+    </section>
+
+    <!-- 3. 育成済み選手一覧画面 -->
+    <section id="screen-roster" class="screen roster-layout" aria-label="育成済み選手一覧">
+      <header class="sub-header">
+        <button id="btn-roster-back" class="btn-mini" type="button">← 戻る</button>
+        <h2>育成済み選手一覧</h2>
+        <span id="roster-order-progress" class="pill">0 / 10名</span>
+      </header>
+      <div class="roster-hint">
+        箱根駅伝モード（将来実装）に向けて10名のランナーを育成しよう。各選手のJSON確認・削除が可能です。
+      </div>
+      <div id="roster-list" class="roster-list"></div>
+    </section>
+
+    <!-- 汎用モーダルオーバーレイ -->
+    <div id="modal-overlay" class="modal-overlay hidden" role="dialog" aria-modal="true">
+      <div id="modal-content" class="modal-sheet"></div>
+    </div>
+  </div>
+
+  <!-- データ層（独立モジュール・JSON互換） -->
+  <script src="./js/data/growthTypes.js"></script>
+  <script src="./js/data/trainings.js"></script>
+  <script src="./js/data/abilities.js"></script>
+  <script src="./js/data/courses.js"></script>
+  <script src="./js/data/calendar.js"></script>
+  <script src="./js/data/events.js"></script>
+
+  <!-- ロジック層 -->
+  <script src="./js/engine/storage.js"></script>
+  <script src="./js/engine/calendarEngine.js"></script>
+  <script src="./js/engine/trainingEngine.js"></script>
+  <script src="./js/engine/raceEngine.js"></script>
+  <script src="./js/engine/eventEngine.js"></script>
+
+  <!-- UI層 -->
+  <script src="./js/ui/formatters.js"></script>
+  <script src="./js/ui/screens.js"></script>
+  <script src="./js/ui/debugPanel.js"></script>
+  <script src="./js/ui/app.js"></script>
+</body>
+</html>
