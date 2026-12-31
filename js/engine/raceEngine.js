@@ -4,11 +4,11 @@ window.HAKONE_ENGINE = window.HAKONE_ENGINE || {};
 window.HAKONE_ENGINE.Race = (() => {
   const { round1, clamp, getFatigueRacePenaltyRate, getGrowthInfo, getScenarioInfo } = window.HAKONE_ENGINE.Training;
 
-  // 試合完走時の実戦ステータス成長（シナリオ別倍率＆成長タイプ倍率を適用）
+  // 試合完走時の実戦ステータス成長（練習1回分より確実に多く伸びる設定）
   function applyRaceStatGrowth(save, course, baseTotalPoints, rank) {
     const { multiplier: growthMult, scenario } = getGrowthInfo(save);
     const raceMult = scenario.raceStatMultiplier || 1.0;
-    const rankBonus = rank === 1 ? 0.35 : rank <= 3 ? 0.2 : rank <= 8 ? 0.1 : 0;
+    const rankBonus = rank === 1 ? 0.9 : rank <= 3 ? 0.6 : rank <= 8 ? 0.3 : 0;
     const totalBudget = (baseTotalPoints + rankBonus) * raceMult * growthMult;
     const statDeltas = {};
 
@@ -297,7 +297,7 @@ window.HAKONE_ENGINE.Race = (() => {
     const rawExp = 6 + (pb.updated ? 4 : 0) + (rank <= 3 ? 3 : rank <= 8 ? 2 : 0);
     const expGain = Math.round(rawExp * (scenario.raceExpMultiplier || 1.0));
     save.exp += expGain;
-    const raceStatDeltas = applyRaceStatGrowth(save, course, 0.45, rank);
+    const raceStatDeltas = applyRaceStatGrowth(save, course, 2.4, rank);
 
     save.recentRecords.push({
       type: course.id,
@@ -560,7 +560,7 @@ window.HAKONE_ENGINE.Race = (() => {
     const rawExp = 8 + (rank === 1 ? 10 : rank <= 3 ? 6 : rank <= 8 ? 3 : 1) + (isSectionRecord ? 6 : 0);
     const expGain = Math.round(rawExp * (scenario.raceExpMultiplier || 1.0));
     save.exp += expGain;
-    const baseRacePoints = course.isEkiden ? 1.15 : 0.85;
+    const baseRacePoints = course.isEkiden ? 4.2 : 3.2;
     const raceStatDeltas = applyRaceStatGrowth(save, course, baseRacePoints, rank);
 
     // チーム結果とシード・予選通過判定（シナリオの学校地力＋個人貢献）

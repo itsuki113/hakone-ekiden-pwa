@@ -112,7 +112,7 @@ window.HAKONE_DATA.TRAININGS = [
     name: '休む（完全休養）',
     shortDesc: 'しっかり体を休めて疲労を大きく回復する',
     category: 'rest',
-    fatigueDelta: -28,
+    fatigueDelta: -50,
     expGain: 1,
     statGains: {},
     accent: '#64748b'

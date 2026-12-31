@@ -10,12 +10,12 @@ window.HAKONE_DATA.SCENARIOS = [
     unlocked: true,
     initialSeeds: { hakone: true, allJapan: true },
     selectionBorderOffset: 18,
-    trainingStatMultiplier: 1.07,
-    raceStatMultiplier: 0.70,
+    trainingStatMultiplier: 0.88,
+    raceStatMultiplier: 0.85,
     raceExpMultiplier: 1.0,
     teamBaseRank: { allJapanQual: 2, hakoneQual: 2, allJapan: 3, hakone: 3 },
     accentColor: '#f59e0b',
-    description: '大学駅伝の優勝常連校。試合出場枠は超激戦だが、最高峰の練習環境（練習×1.07）で着実に実力を伸ばせる。'
+    description: '大学駅伝の優勝常連校。試合出場枠は超激戦だが、最高峰の練習環境（練習×0.88）で着実に実力を伸ばせる。'
   },
   {
     id: 'scenario_03',
@@ -25,12 +25,12 @@ window.HAKONE_DATA.SCENARIOS = [
     unlocked: true,
     initialSeeds: { hakone: true, allJapan: true },
     selectionBorderOffset: 8,
-    trainingStatMultiplier: 1.02,
-    raceStatMultiplier: 0.90,
+    trainingStatMultiplier: 0.82,
+    raceStatMultiplier: 0.95,
     raceExpMultiplier: 1.0,
     teamBaseRank: { allJapanQual: 4, hakoneQual: 5, allJapan: 7, hakone: 8 },
     accentColor: '#38bdf8',
-    description: 'シード権は毎年確保する安定校。上位争いにはまだ一歩届かないが、予選会免除と良好な練習（×1.02）で飛躍を狙う。'
+    description: 'シード権は毎年確保する安定校。上位争いにはまだ一歩届かないが、予選会免除と安定した育成環境で飛躍を狙う。'
   },
   {
     id: 'scenario_01',
@@ -40,12 +40,12 @@ window.HAKONE_DATA.SCENARIOS = [
     unlocked: true,
     initialSeeds: { hakone: false, allJapan: false },
     selectionBorderOffset: 0,
-    trainingStatMultiplier: 0.96,
-    raceStatMultiplier: 1.15,
+    trainingStatMultiplier: 0.76,
+    raceStatMultiplier: 1.05,
     raceExpMultiplier: 1.05,
     teamBaseRank: { allJapanQual: 6, hakoneQual: 7, allJapan: 10, hakone: 11 },
     accentColor: '#60a5fa',
-    description: '箱根出場は続けるもシードには一歩届かない常連校。練習と実戦（試合成長×1.15）のバランスが良く王道に戦える。'
+    description: '箱根出場は続けるもシードには一歩届かない常連校。練習と実戦（試合成長×1.05）のバランスが良く王道に戦える。'
   },
   {
     id: 'scenario_04',
@@ -55,12 +55,12 @@ window.HAKONE_DATA.SCENARIOS = [
     unlocked: true,
     initialSeeds: { hakone: false, allJapan: false },
     selectionBorderOffset: -15,
-    trainingStatMultiplier: 0.85,
-    raceStatMultiplier: 1.85,
+    trainingStatMultiplier: 0.65,
+    raceStatMultiplier: 1.35,
     raceExpMultiplier: 1.25,
     teamBaseRank: { allJapanQual: 13, hakoneQual: 14, allJapan: 15, hakone: 16 },
     accentColor: '#22c55e',
-    description: '箱根初出場を目指す挑戦校。練習環境は厳しい（×0.85）が1年目から全試合に出やすく、実戦での爆発成長（×1.85）が武器！'
+    description: '箱根初出場を目指す挑戦校。練習環境は厳しいが1年目から全試合に出やすく、実戦での爆発成長（×1.35）が武器！'
   }
 ];
 

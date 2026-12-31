@@ -1260,8 +1260,8 @@ html, body {
 
 .race-controls {
   display: grid;
-  grid-template-columns: 1fr 1fr 1.6fr;
-  gap: 8px;
+  grid-template-columns: 1fr 1fr 1fr 1.6fr;
+  gap: 7px;
 }
 
 .btn-race-ctrl {

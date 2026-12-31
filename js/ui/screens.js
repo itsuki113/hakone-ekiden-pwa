@@ -219,7 +219,7 @@ window.HAKONE_UI.Screens = (() => {
         </button>
         <button id="act-rest" class="action-btn act-rest">
           <span class="act-title">🛌 休む</span>
-          <span class="act-sub">疲労 -28 / EXP +1</span>
+          <span class="act-sub">疲労 -50 / EXP +1</span>
         </button>
         <button id="act-ability" class="action-btn act-ability">
           <span class="act-title">⚡ 能力アップ</span>
@@ -665,6 +665,7 @@ window.HAKONE_UI.Screens = (() => {
     const hudProg = $('hud-progress-bar');
     const btn1x = $('btn-race-1x');
     const btn2x = $('btn-race-2x');
+    const btn4x = $('btn-race-4x');
     const btnSkip = $('btn-race-skip');
 
     overlay.classList.remove('hidden');
@@ -685,6 +686,7 @@ window.HAKONE_UI.Screens = (() => {
       speedMult = mult;
       btn1x.classList.toggle('active', mult === 1);
       btn2x.classList.toggle('active', mult === 2);
+      if (btn4x) btn4x.classList.toggle('active', mult === 4);
     };
     setSpeed(1);
 
@@ -703,6 +705,7 @@ window.HAKONE_UI.Screens = (() => {
 
     btn1x.onclick = () => setSpeed(1);
     btn2x.onclick = () => setSpeed(2);
+    if (btn4x) btn4x.onclick = () => setSpeed(4);
     btnSkip.onclick = cleanupAndFinish;
 
     hudSection.textContent = `${raceResult.course.name}（${raceResult.course.distanceKm}km）`;
