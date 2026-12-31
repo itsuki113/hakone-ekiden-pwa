@@ -23,12 +23,12 @@ const SPECIALIST_ABILITIES = [1, 2, 3, 4, 5, 6].map((sec) => ({
 }));
 
 window.HAKONE_DATA.ABILITIES = [
-  // 1. 経験値消費で獲得（通常能力：地形系は才能の壁を作るため控えめ設定）
+  // 1. 経験値消費で獲得（通常能力：全取得できないコストバランス）
   {
     id: 'uphill',
     name: '上り',
     category: 'normal',
-    costExp: 60,
+    costExp: 150,
     bonusSec: 8,
     trigger: { tags: ['uphill'] },
     scaleByDistance: true,
@@ -38,7 +38,7 @@ window.HAKONE_DATA.ABILITIES = [
     id: 'downhill',
     name: '下り',
     category: 'normal',
-    costExp: 60,
+    costExp: 150,
     bonusSec: 8,
     trigger: { tags: ['downhill'] },
     scaleByDistance: true,
@@ -48,7 +48,7 @@ window.HAKONE_DATA.ABILITIES = [
     id: 'up_down',
     name: 'アップダウン',
     category: 'normal',
-    costExp: 70,
+    costExp: 170,
     bonusSec: 10,
     trigger: { tags: ['up_down'] },
     scaleByDistance: true,
@@ -58,7 +58,7 @@ window.HAKONE_DATA.ABILITIES = [
     id: 'mountain',
     name: '山',
     category: 'normal',
-    costExp: 90,
+    costExp: 220,
     bonusSec: 12,
     trigger: { courseIds: ['hakone_5', 'hakone_6'] },
     scaleByDistance: false,
@@ -68,7 +68,7 @@ window.HAKONE_DATA.ABILITIES = [
     id: 'race_master',
     name: 'レース巧者',
     category: 'normal',
-    costExp: 80,
+    costExp: 200,
     bonusSec: 10,
     badVarianceMultiplier: 0.5,
     trigger: { allRaces: true },
@@ -79,7 +79,7 @@ window.HAKONE_DATA.ABILITIES = [
     id: 'spurt',
     name: 'スパート',
     category: 'normal',
-    costExp: 70,
+    costExp: 180,
     bonusSec: 12,
     trigger: { allRaces: true },
     scaleByDistance: true,
@@ -89,7 +89,7 @@ window.HAKONE_DATA.ABILITIES = [
     id: 'solo_run',
     name: '単独走',
     category: 'normal',
-    costExp: 60,
+    costExp: 150,
     bonusSec: 12,
     trigger: { tags: ['solo_run'] },
     scaleByDistance: true,
@@ -99,11 +99,31 @@ window.HAKONE_DATA.ABILITIES = [
     id: 'front_race',
     name: 'フロントレース',
     category: 'normal',
-    costExp: 70,
+    costExp: 180,
     bonusSec: 15,
     trigger: { tags: ['front_race'] },
     scaleByDistance: true,
     description: '先頭集団や1〜2区などの主導権争いでタイム -15秒'
+  },
+  {
+    id: 'giant_killer',
+    name: '対格上',
+    category: 'normal',
+    costExp: 190,
+    bonusSec: 22,
+    trigger: { special: 'giant_killer' },
+    scaleByDistance: true,
+    description: '格上の選手と戦うレースで能力アップ（実力差に応じ -16〜-28秒・距離補正）'
+  },
+  {
+    id: 'mood_swinger',
+    name: '気分屋',
+    category: 'normal',
+    costExp: 120,
+    bonusSec: 0,
+    trigger: { special: 'mood_swinger' },
+    scaleByDistance: false,
+    description: 'レースごとに気分で実力が75%〜125%の間で変化する一発逆転の能力'
   },
 
   // 2. 生まれ持った「才能」（入部時に合計10%で3種のうち最大1つのみ付与）

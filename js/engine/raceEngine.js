@@ -84,7 +84,43 @@ window.HAKONE_ENGINE.Race = (() => {
     const weightedScore = calcWeightedScore(stats, course.weights);
     const abResult = evaluateAbilities(abilityIds, course);
     const base = course.baseTimeSec;
-    const statReduction = course.maxReductionSec * (weightedScore / 100);
+    const distScale = getDistanceScale(course);
+
+    // 気分屋：気分によって実力が 75%〜125% の間で変化
+    let moodFactor = 1.0;
+    let moodPercent = null;
+    if ((abilityIds || []).includes('mood_swinger') && !options.deterministic) {
+      moodFactor = Math.round((0.75 + Math.random() * 0.50) * 100) / 100; // 0.75〜1.25
+      moodPercent = Math.round(moodFactor * 100);
+      abResult.triggered.push({
+        id: 'mood_swinger',
+        name: '気分屋',
+        category: 'normal',
+        bonusSec: 0,
+        labelOverride: `気分屋 (実力${moodPercent}%)`
+      });
+    }
+
+    // 対格上：自分より実力スコアが高い格上ライバルがいるレースで能力アップ
+    let giantKillerBonus = 0;
+    if ((abilityIds || []).includes('giant_killer') && Array.isArray(options.rivals) && options.rivals.length > 0) {
+      const topScores = options.rivals.slice(0, 3).map((rv) => rv.score);
+      const topRivalAvg = topScores.reduce((a, b) => a + b, 0) / topScores.length;
+      const gap = topRivalAvg - weightedScore;
+      if (gap > 0) {
+        giantKillerBonus = round1(clamp(16 + gap * 0.55, 16, 28) * distScale);
+        abResult.totalBonusSec = round1(abResult.totalBonusSec + giantKillerBonus);
+        abResult.triggered.push({
+          id: 'giant_killer',
+          name: '対格上',
+          category: 'normal',
+          bonusSec: giantKillerBonus
+        });
+      }
+    }
+
+    const effectiveScore = weightedScore * moodFactor;
+    const statReduction = course.maxReductionSec * (effectiveScore / 100);
     const fatiguePenaltyRate = getFatigueRacePenaltyRate(fatigue);
     const fatiguePenaltySec = round1(base * fatiguePenaltyRate);
 
@@ -103,6 +139,8 @@ window.HAKONE_ENGINE.Race = (() => {
 
     return {
       weightedScore,
+      effectiveScore: round1(effectiveScore),
+      moodPercent,
       finalTimeSec,
       baseTimeSec: base,
       statReductionSec: round1(statReduction),
@@ -248,15 +286,15 @@ window.HAKONE_ENGINE.Race = (() => {
     const course = window.HAKONE_DATA.COURSES[courseId];
     if (!course) throw new Error(`Unknown course: ${courseId}`);
 
-    const run = simulateRun(save.stats, save.abilities, save.fatigue, course);
     const rivals = generateRivalTimes(course, 19, { meanScore: 54, spread: 24, topAceBoost: 10 });
+    const run = simulateRun(save.stats, save.abilities, save.fatigue, course, { rivals });
     const rank = rivals.filter((r) => r.timeSec < run.finalTimeSec).length + 1;
     const pb = updatePersonalBest(save, course, run.finalTimeSec);
 
-    // 記録会出場による疲労+12、実戦ステ成長、EXP獲得、直近記録保存
+    // 記録会出場による疲労+12、実戦ステ成長、EXP獲得（調整後）、直近記録保存
     const scenario = getScenarioInfo(save);
     save.fatigue = clamp(save.fatigue + 12, 0, 100);
-    const rawExp = 18 + (pb.updated ? 12 : 0) + (rank <= 3 ? 10 : rank <= 8 ? 5 : 0);
+    const rawExp = 6 + (pb.updated ? 4 : 0) + (rank <= 3 ? 3 : rank <= 8 ? 2 : 0);
     const expGain = Math.round(rawExp * (scenario.raceExpMultiplier || 1.0));
     save.exp += expGain;
     const raceStatDeltas = applyRaceStatGrowth(save, course, 0.45, rank);
@@ -307,12 +345,38 @@ window.HAKONE_ENGINE.Race = (() => {
     let fatigueCost = 14;
 
     if (eventType === 'kanto_ic') {
-      const choice = options.distanceId === 'm10000' ? 'm10000' : 'm5000';
+      const choice = ['m5000', 'm10000', 'half'].includes(options.distanceId) ? options.distanceId : 'm5000';
       course = window.HAKONE_DATA.COURSES[choice];
-      eventTitle = `関東インカレ（${course.name}）`;
+      eventTitle = `関東インカレ（${choice === 'half' ? 'ハーフマラソン' : course.name}）`;
       borderScore = 38;
       rivalConfig = { meanScore: 64, spread: 24, topAceBoost: 18, aceAbilityBonusSec: 28 };
-      fatigueCost = 14;
+      fatigueCost = choice === 'half' ? 16 : 14;
+
+      // 関東インカレ参加標準記録チェック
+      const elig = window.HAKONE_ENGINE.Calendar.getKantoICEligibility(save);
+      if (!elig[choice]) {
+        const stdLabel = elig.standards[choice].label;
+        save.exp += 2;
+        save.lastLog = `${eventTitle}は参加標準記録（${stdLabel}）未突破のため出場不可。`;
+        return {
+          eventTitle,
+          selected: false,
+          selection: {
+            selected: false,
+            reason: `参加標準記録（${stdLabel}）を突破していないため出場できません。`
+          },
+          course,
+          run: null,
+          rank: null,
+          totalRunners: 20,
+          pb: { updated: false },
+          expGain: 2,
+          raceStatDeltas: {},
+          fatigueDelta: 0,
+          newSpecialAbilities: [],
+          teamResult: null
+        };
+      }
     } else if (eventType === 'all_japan_qualifier') {
       course = window.HAKONE_DATA.COURSES.all_japan_qualifier;
       eventTitle = '全日本大学駅伝 予選会';
@@ -428,7 +492,7 @@ window.HAKONE_ENGINE.Race = (() => {
         };
       }
 
-      const benchExp = scenario.id === 'scenario_02' ? 14 : 8;
+      const benchExp = scenario.id === 'scenario_02' ? 4 : 2;
       save.exp += benchExp;
       save.lastLog = `${eventTitle}は代表落選。スタンドから仲間を応援した（EXP+${benchExp}）。`;
 
@@ -450,8 +514,8 @@ window.HAKONE_ENGINE.Race = (() => {
     }
 
     // 代表入りして出走！
-    const run = simulateRun(save.stats, save.abilities, save.fatigue, course);
     const rivals = generateRivalTimes(course, 19, rivalConfig);
+    const run = simulateRun(save.stats, save.abilities, save.fatigue, course, { rivals });
     const rank = rivals.filter((r) => r.timeSec < run.finalTimeSec).length + 1;
     const secondTimeSec = rank === 1 ? rivals[0].timeSec : null;
     const marginOverSecondSec = rank === 1 ? round1(secondTimeSec - run.finalTimeSec) : 0;
@@ -493,7 +557,7 @@ window.HAKONE_ENGINE.Race = (() => {
 
     const pb = updatePersonalBest(save, course, run.finalTimeSec);
     save.fatigue = clamp(save.fatigue + fatigueCost, 0, 100);
-    const rawExp = 25 + (rank === 1 ? 30 : rank <= 3 ? 20 : rank <= 8 ? 10 : 4) + (isSectionRecord ? 20 : 0);
+    const rawExp = 8 + (rank === 1 ? 10 : rank <= 3 ? 6 : rank <= 8 ? 3 : 1) + (isSectionRecord ? 6 : 0);
     const expGain = Math.round(rawExp * (scenario.raceExpMultiplier || 1.0));
     save.exp += expGain;
     const baseRacePoints = course.isEkiden ? 1.15 : 0.85;

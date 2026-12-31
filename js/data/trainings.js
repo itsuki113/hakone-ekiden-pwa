@@ -21,7 +21,7 @@ window.HAKONE_DATA.TRAININGS = [
     shortDesc: '最高速度と切れ味を磨く高強度メニュー',
     category: 'training',
     fatigueDelta: 16,
-    expGain: 12,
+    expGain: 3,
     statGains: {
       speed: [1.2, 1.5],
       speedEndurance: 0.6
@@ -34,7 +34,7 @@ window.HAKONE_DATA.TRAININGS = [
     shortDesc: 'レースペースでの粘りとVO2maxを強化',
     category: 'training',
     fatigueDelta: 14,
-    expGain: 12,
+    expGain: 3,
     statGains: {
       speedEndurance: [1.2, 1.5],
       speed: 0.6,
@@ -48,7 +48,7 @@ window.HAKONE_DATA.TRAININGS = [
     shortDesc: '距離を踏んで20kmを押し切る脚づくり',
     category: 'training',
     fatigueDelta: 12,
-    expGain: 10,
+    expGain: 2,
     statGains: {
       stamina: [1.2, 1.5],
       physical: 0.6
@@ -61,7 +61,7 @@ window.HAKONE_DATA.TRAININGS = [
     shortDesc: 'LTペースで効率よく持久力を底上げ',
     category: 'training',
     fatigueDelta: 10,
-    expGain: 10,
+    expGain: 2,
     statGains: {
       speedEndurance: 1.0,
       stamina: 0.6,
@@ -75,7 +75,7 @@ window.HAKONE_DATA.TRAININGS = [
     shortDesc: '坂と終盤のフォーム維持に効く筋力強化',
     category: 'training',
     fatigueDelta: 9,
-    expGain: 8,
+    expGain: 2,
     statGains: {
       physical: [1.2, 1.5],
       speed: 0.3
@@ -88,7 +88,7 @@ window.HAKONE_DATA.TRAININGS = [
     shortDesc: '低負荷で繋ぎつつ有酸素ベースを整える',
     category: 'training',
     fatigueDelta: 2,
-    expGain: 6,
+    expGain: 1,
     statGains: {
       stamina: 0.5,
       raceIQ: 0.3
@@ -101,7 +101,7 @@ window.HAKONE_DATA.TRAININGS = [
     shortDesc: '名勝負を研究し疲労を抜きながら戦術眼を養う',
     category: 'training',
     fatigueDelta: -8,
-    expGain: 18,
+    expGain: 5,
     statGains: {
       raceIQ: [1.2, 1.5]
     },
@@ -113,7 +113,7 @@ window.HAKONE_DATA.TRAININGS = [
     shortDesc: 'しっかり体を休めて疲労を大きく回復する',
     category: 'rest',
     fatigueDelta: -28,
-    expGain: 4,
+    expGain: 1,
     statGains: {},
     accent: '#64748b'
   }

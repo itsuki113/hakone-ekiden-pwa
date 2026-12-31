@@ -61,6 +61,28 @@ window.HAKONE_ENGINE.Calendar = (() => {
     };
   }
 
+  // 関東インカレ参加標準記録（5000m 14:10 / 10000m 29:00 / ハーフ 65:00 or 10000m 30:30）
+  const KANTO_IC_STANDARDS = {
+    m5000: { maxSec: 850, label: '5000m 14:10.0以内' },
+    m10000: { maxSec: 1740, label: '10000m 29:00.0以内' },
+    half: { maxHalfSec: 3900, max10000Sec: 1830, label: 'ハーフ 65:00.0以内 または 10000m 30:30.0以内' }
+  };
+
+  function getKantoICEligibility(save) {
+    const pb = save?.personalBests || {};
+    const m5000 = pb.m5000 !== null && pb.m5000 !== undefined && pb.m5000 <= KANTO_IC_STANDARDS.m5000.maxSec;
+    const m10000 = pb.m10000 !== null && pb.m10000 !== undefined && pb.m10000 <= KANTO_IC_STANDARDS.m10000.maxSec;
+    const half = (pb.half !== null && pb.half !== undefined && pb.half <= KANTO_IC_STANDARDS.half.maxHalfSec)
+      || (pb.m10000 !== null && pb.m10000 !== undefined && pb.m10000 <= KANTO_IC_STANDARDS.half.max10000Sec);
+    return {
+      m5000,
+      m10000,
+      half,
+      anyEligible: m5000 || m10000 || half,
+      standards: KANTO_IC_STANDARDS
+    };
+  }
+
   function getWeekSchedule(save) {
     const raw = getRawWeekDef(save.turn);
     const schedule = {
@@ -69,6 +91,23 @@ window.HAKONE_ENGINE.Calendar = (() => {
       displayLabel: raw.label,
       statusNote: null
     };
+
+    // 関東インカレ：参加標準記録を1種目も切っていない場合は出場不可（通常練習）
+    if (raw.eventType === 'kanto_ic') {
+      const elig = getKantoICEligibility(save);
+      if (!elig.anyEligible) {
+        schedule.effectiveEventType = null;
+        schedule.displayLabel = '通常練習（関東IC標準未突破）';
+        schedule.statusNote = '参加標準記録（5000m 14:10 / 10000m 29:00 / ハーフ 65:00・10000m 30:30）未突破のため出場不可';
+      }
+    }
+
+    // 出雲駅伝：箱根シード権を保持していない場合は出場不可
+    if (raw.eventType === 'izumo' && !save.seeds.hakone) {
+      schedule.effectiveEventType = null;
+      schedule.displayLabel = '通常練習（箱根シードなし・出雲不出場）';
+      schedule.statusNote = '前年度の箱根シード権がないため出雲駅伝は出場不可';
+    }
 
     // シード権による予選会免除
     if (raw.skipIfSeed && save.seeds[raw.skipIfSeed]) {
@@ -111,6 +150,8 @@ window.HAKONE_ENGINE.Calendar = (() => {
   }
 
   return {
+    KANTO_IC_STANDARDS,
+    getKantoICEligibility,
     getTurnNumber,
     getTurnFromNumber,
     isFinalTurn,

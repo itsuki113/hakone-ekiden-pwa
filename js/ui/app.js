@@ -138,6 +138,13 @@
   }
 
   function handleRunScheduledRace(eventType, options = {}) {
+    if (eventType === 'kanto_ic' && !options.distanceId) {
+      Screens.openKantoICModal(currentSave, (distanceId) => {
+        handleRunScheduledRace('kanto_ic', { ...options, distanceId });
+      });
+      return;
+    }
+
     if ((eventType === 'izumo' || eventType === 'all_japan') && !options.sectionNumber && currentSave.injuryWeeks === 0) {
       Screens.openEkidenSectionModal(currentSave, eventType, (sectionNumber) => {
         handleRunScheduledRace(eventType, { ...options, sectionNumber });

@@ -79,7 +79,7 @@ window.HAKONE_ENGINE.Storage = (() => {
       turn: { year: 1, month: 4, week: 1 },
       fatigue: 0,
       injuryWeeks: 0,
-      exp: 20,
+      exp: 10,
       seeds,
       qualified: {
         allJapan: seeds.allJapan,

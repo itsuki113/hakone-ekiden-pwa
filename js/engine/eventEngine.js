@@ -68,7 +68,8 @@ window.HAKONE_ENGINE.Event = (() => {
       });
     }
 
-    let expGain = eff.exp || 0;
+    // EXP総量バランス調整（イベント報酬は×0.25）
+    let expGain = eff.exp ? Math.max(1, Math.round(eff.exp * 0.25)) : 0;
     const prevFatigue = save.fatigue;
     if (typeof eff.fatigue === 'number') {
       save.fatigue = clamp(save.fatigue + eff.fatigue, 0, 100);
@@ -82,8 +83,8 @@ window.HAKONE_ENGINE.Event = (() => {
       const ab = window.HAKONE_DATA.ABILITY_MAP[eff.grantAbility];
       if (ab) {
         if (save.abilities.includes(ab.id)) {
-          // 既に取得済みの特殊能力は自動で EXP +40 に変換
-          expGain += 40;
+          // 既に取得済みの特殊能力は自動で EXP +25 に変換
+          expGain += 25;
           duplicateAbilityConverted = ab;
         } else {
           save.abilities.push(ab.id);
@@ -96,7 +97,7 @@ window.HAKONE_ENGINE.Event = (() => {
 
     let resultText = choice.resultText || 'イベントが完了した。';
     if (duplicateAbilityConverted) {
-      resultText += `\n（※【${duplicateAbilityConverted.name}】は習得済みのため、自動で EXP +40 に変換されました！）`;
+      resultText += `\n（※【${duplicateAbilityConverted.name}】は習得済みのため、自動で EXP +25 に変換されました！）`;
     }
 
     save.lastLog = `イベント「${event.title}」完了`;

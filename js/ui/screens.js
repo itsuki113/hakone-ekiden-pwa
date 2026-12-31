@@ -135,22 +135,23 @@ window.HAKONE_UI.Screens = (() => {
       // 大会週
       const isKanto = schedule.effectiveEventType === 'kanto_ic';
       if (isKanto) {
+        const elig = Cal.getKantoICEligibility(save);
+        const passedList = [
+          elig.m5000 ? '5000m' : null,
+          elig.m10000 ? '10000m' : null,
+          elig.half ? 'ハーフ' : null
+        ].filter(Boolean).join(' / ');
         actionBox.innerHTML = `
-          <button id="act-kanto-5000" class="action-btn act-race">
-            <span class="act-title">🏆 関東IC 5000m</span>
-            <span class="act-sub">代表選考あり</span>
-          </button>
-          <button id="act-kanto-10000" class="action-btn act-race">
-            <span class="act-title">🏆 関東IC 10000m</span>
-            <span class="act-sub">代表選考あり</span>
+          <button id="act-kanto-open" class="action-btn act-race span-2">
+            <span class="act-title">🏆 関東インカレへ出場</span>
+            <span class="act-sub">出場可能：${passedList}（代表選考あり）</span>
           </button>
           <button id="act-ability" class="action-btn act-ability span-2">
             <span class="act-title">⚡ 能力アップ（所持 ${save.exp} EXP）</span>
             <span class="act-sub">レース前に特殊能力を習得できる</span>
           </button>
         `;
-        $('act-kanto-5000').onclick = () => handlers.onRunRace('kanto_ic', { distanceId: 'm5000' });
-        $('act-kanto-10000').onclick = () => handlers.onRunRace('kanto_ic', { distanceId: 'm10000' });
+        $('act-kanto-open').onclick = () => handlers.onRunRace('kanto_ic');
         $('act-ability').onclick = () => handlers.onOpenAbilities();
       } else {
         const btnLabel = schedule.effectiveEventType === 'hakone_missed_final'
@@ -174,7 +175,7 @@ window.HAKONE_UI.Screens = (() => {
       actionBox.innerHTML = `
         <button id="act-injury-rest" class="action-btn act-injury span-2">
           <span class="act-title">🩹 怪我療養（自動休養）</span>
-          <span class="act-sub">残り${save.injuryWeeks}週・疲労回復 / EXP+4</span>
+          <span class="act-sub">残り${save.injuryWeeks}週・疲労回復 / EXP+1</span>
         </button>
         <button id="act-ability" class="action-btn act-ability span-2">
           <span class="act-title">⚡ 能力アップ（所持 ${save.exp} EXP）</span>
@@ -193,7 +194,7 @@ window.HAKONE_UI.Screens = (() => {
         </button>
         <button id="act-rest" class="action-btn act-rest">
           <span class="act-title">🛌 休む</span>
-          <span class="act-sub">疲労 -28 / EXP +4</span>
+          <span class="act-sub">疲労 -28 / EXP +1</span>
         </button>
         <button id="act-ability" class="action-btn act-ability">
           <span class="act-title">⚡ 能力アップ</span>
@@ -473,6 +474,61 @@ window.HAKONE_UI.Screens = (() => {
     });
   }
 
+  // 関東インカレ 種目選択モーダル（5000m / 10000m / ハーフ＋参加標準記録）
+  function openKantoICModal(save, onPickDistance) {
+    const Cal = window.HAKONE_ENGINE.Calendar;
+    const Race = window.HAKONE_ENGINE.Race;
+    const elig = Cal.getKantoICEligibility(save);
+    const items = [
+      { id: 'm5000', name: '5000m', std: elig.standards.m5000.label, ok: elig.m5000, pb: save.personalBests.m5000 },
+      { id: 'm10000', name: '10000m', std: elig.standards.m10000.label, ok: elig.m10000, pb: save.personalBests.m10000 },
+      { id: 'half', name: 'ハーフマラソン', std: elig.standards.half.label, ok: elig.half, pb: save.personalBests.half }
+    ];
+
+    openModal(`
+      <div class="modal-title-row">
+        <h3 class="modal-title">🏆 関東インカレ 種目選択</h3>
+        <button id="modal-close-x" class="btn-mini">✕</button>
+      </div>
+      <div class="detail-box">
+        参加標準記録を突破した種目のみエントリーできます（学内代表選考あり）。
+      </div>
+      <div class="list-stack">
+        ${items.map((it) => {
+          const c = window.HAKONE_DATA.COURSES[it.id];
+          const est = Race.simulateRun(save.stats, save.abilities, save.fatigue, c, { deterministic: true });
+          const pbText = it.id === 'half'
+            ? `ハーフPB ${F.formatTime(save.personalBests.half)} / 10000mPB ${F.formatTime(save.personalBests.m10000)}`
+            : `現在PB ${F.formatTime(it.pb)}`;
+          return `
+            <button class="menu-card" data-kanto-dist="${it.id}" ${it.ok ? '' : 'disabled'}>
+              <div class="menu-card-top">
+                <span class="menu-card-name">${it.ok ? '✅ ' : '🔒 '}関東インカレ ${F.escapeHtml(it.name)}</span>
+                <span class="pill" style="${it.ok ? 'background:rgba(34,197,94,0.22);color:#86efac' : 'background:rgba(239,68,68,0.2);color:#fca5a5'}">
+                  ${it.ok ? '標準突破' : '標準未突破'}
+                </span>
+              </div>
+              <div class="menu-card-desc">参加標準：${F.escapeHtml(it.std)}</div>
+              <div class="menu-card-meta">
+                <span class="meta-gain">予想 ${F.formatTime(est.finalTimeSec)}</span>
+                <span style="color:#9fb3cc">${pbText}</span>
+              </div>
+            </button>
+          `;
+        }).join('')}
+      </div>
+    `);
+
+    $('modal-close-x').onclick = closeModal;
+    document.querySelectorAll('[data-kanto-dist]').forEach((btn) => {
+      btn.onclick = () => {
+        const dist = btn.getAttribute('data-kanto-dist');
+        closeModal();
+        onPickDistance(dist);
+      };
+    });
+  }
+
   // 出雲・全日本 希望区間選択モーダル（〇区のスペシャリスト狙いにも対応）
   function openEkidenSectionModal(save, eventType, onSelectSection) {
     const Race = window.HAKONE_ENGINE.Race;
@@ -599,9 +655,16 @@ window.HAKONE_UI.Screens = (() => {
         ? r.triggeredAbilities.map((a) => {
             const cls = a.category === 'special' ? 'special' : a.category === 'talent' ? 'talent' : '';
             const prefix = a.category === 'talent' ? '🌟' : '';
-            return `<span class="ab-chip ${cls}">${prefix}${F.escapeHtml(a.name)} (-${a.bonusSec}s)</span>`;
+            const label = a.labelOverride
+              ? `${prefix}${F.escapeHtml(a.labelOverride)}`
+              : `${prefix}${F.escapeHtml(a.name)} (-${a.bonusSec}s)`;
+            return `<span class="ab-chip ${cls}">${label}</span>`;
           }).join('')
         : '<span style="color:#6e85a3">発動した特殊能力なし</span>';
+
+      const moodLine = r.moodPercent !== null && r.moodPercent !== undefined
+        ? `<div><strong>🎲 気分屋：</strong>本日の実力発揮率 <strong style="color:${r.moodPercent >= 100 ? '#86efac' : '#fca5a5'}">${r.moodPercent}%</strong></div>`
+        : '';
 
       const unlockHtml = (result.newSpecialAbilities || []).map((u) => `
         <div class="special-unlock-box">
@@ -640,6 +703,7 @@ window.HAKONE_UI.Screens = (() => {
         <div class="detail-box">
           <div><strong>コース特性：</strong>${F.escapeHtml(course.name)}（${course.distanceKm}km / ${tags || '標準'}）</div>
           ${ekidenDrama}
+          ${moodLine}
           <div><strong>タイム内訳：</strong>基準 ${F.formatTime(r.baseTimeSec)} − 実力 ${r.statReductionSec}秒 − 能力 ${r.abilityBonusSec}秒 ＋ 疲労 ${r.fatiguePenaltySec}秒 ＋ 展開 ${r.varianceSec >= 0 ? '+' : ''}${r.varianceSec}秒</div>
           <div><strong>報酬：</strong>EXP +${result.expGain} ／ 疲労 +${result.fatigueDelta}${raceStatStr ? `<br><strong>実戦成長：</strong><span style="color:#86efac">${raceStatStr}</span>` : ''}</div>
           <div style="margin-top:6px"><strong>発動した特殊能力：</strong><div class="abilities-strip" style="margin-top:4px">${abHtml}</div></div>
@@ -869,6 +933,7 @@ window.HAKONE_UI.Screens = (() => {
     openTrainingModal,
     openMeetModal,
     openAbilitiesModal,
+    openKantoICModal,
     openEkidenSectionModal,
     openHakoneSectionModal,
     openRaceResultModal,

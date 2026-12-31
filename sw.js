@@ -1,4 +1,4 @@
-const CACHE_NAME = 'hakone-road-mvp-v7';
+const CACHE_NAME = 'hakone-road-mvp-v8';
 const ASSETS = [
   './',
   './index.html',

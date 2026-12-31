@@ -199,19 +199,19 @@ window.HAKONE_ENGINE.Training = (() => {
     const prevFatigue = save.fatigue;
     save.fatigue = clamp(save.fatigue - 22, 0, 100);
     const fatigueDelta = save.fatigue - prevFatigue;
-    save.exp += 4;
+    save.exp += 1;
 
     const recovered = save.injuryWeeks === 0;
     const summary = recovered
-      ? `怪我の治療が完了！来週から練習に復帰できる。（疲労${fatigueDelta} / EXP+4）`
-      : `怪我療養（自動休養）。復帰まであと${save.injuryWeeks}週。（疲労${fatigueDelta} / EXP+4）`;
+      ? `怪我の治療が完了！来週から練習に復帰できる。（疲労${fatigueDelta} / EXP+1）`
+      : `怪我療養（自動休養）。復帰まであと${save.injuryWeeks}週。（疲労${fatigueDelta} / EXP+1）`;
     save.lastLog = summary;
 
     return {
       recovered,
       remainingWeeks: save.injuryWeeks,
       fatigueDelta,
-      expGain: 4,
+      expGain: 1,
       summary
     };
   }
