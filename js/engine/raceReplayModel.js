@@ -1,7 +1,7 @@
-// 箱根駅伝レースリプレイ・空間位置シミュレーションモデル（描画・カメラ非依存）
+// 箱根駅伝レースリプレイ・空間位置＆距離連動勾配シミュレーションモデル（描画・カメラ非依存）
 // 全ライバルをプレイヤーとの相対距離(startRel -> endRel)の単調補間で管理するため、
 // スタート(t=0)からゴール(t=end)の全フレームでタスキ受渡順位(handoffRank)〜通過順位(finishTeamPos)と
-// 100%矛盾なく推移する。5区(20.8km)＝1xで約30秒（従来の2倍速を標準化）。
+// 100%矛盾なく推移する。5区・6区は実コース準拠の距離別勾配（平均5.5%・最大13.4%、5km切替）を保持。
 window.HAKONE_ENGINE = window.HAKONE_ENGINE || {};
 
 window.HAKONE_ENGINE.RaceReplayModel = (() => {
@@ -18,8 +18,72 @@ window.HAKONE_ENGINE.RaceReplayModel = (() => {
     { jersey: '#92400e', tasuki: '#ffffff', shorts: '#451a03', bibStripe: '#ef4444' }
   ];
 
+  // 箱根5区（20.8km）実コース準拠の距離別勾配プロファイル（単位: %）
+  // ・0.0〜15.8km：上り区間（平均傾斜 +5.50% / 最大傾斜 +13.4% @ 10.2km）
+  // ・15.8km：国道1号最高地点（0.0% 頂上クレスト）
+  // ・15.8〜20.8km（後半5km）：下り区間（最大 -6.2%）
+  // 箱根6区（20.8km）はこの完全逆コース（0〜5.0km 上り → 5.0〜20.8km 平均 -5.50%・最大 -13.4% 下り）
+  const SEC5_TOTAL_KM = 20.8;
+  const SEC5_GRADE_KNOTS = [
+    [0.0, 1.4],
+    [2.5, 2.4],
+    [4.2, 4.0],
+    [6.0, 6.2],
+    [8.2, 8.6],
+    [9.4, 9.6],
+    [10.2, 13.4],
+    [11.2, 7.2],
+    [13.0, 5.2],
+    [14.8, 3.5],
+    [15.8, 0.0],
+    [16.8, -5.2],
+    [18.0, -6.2],
+    [19.5, -3.4],
+    [20.8, -1.6]
+  ];
+
   function clamp(v, min, max) {
     return Math.max(min, Math.min(max, v));
+  }
+
+  function sampleSec5Grade(distKm) {
+    const d = clamp(distKm, 0, SEC5_TOTAL_KM);
+    for (let i = 0; i < SEC5_GRADE_KNOTS.length - 1; i++) {
+      const [x0, y0] = SEC5_GRADE_KNOTS[i];
+      const [x1, y1] = SEC5_GRADE_KNOTS[i + 1];
+      if (d <= x1 || i === SEC5_GRADE_KNOTS.length - 2) {
+        const span = Math.max(0.0001, x1 - x0);
+        const t = clamp((d - x0) / span, 0, 1);
+        // コサイン補間：平均勾配の積分値を保ちつつ滑らかな起伏を生成
+        const mu = (1 - Math.cos(t * Math.PI)) * 0.5;
+        return y0 + (y1 - y0) * mu;
+      }
+    }
+    return 0;
+  }
+
+  function getGradePercent(secNum, distKm) {
+    if (secNum === 5) return sampleSec5Grade(distKm);
+    if (secNum === 6) return -sampleSec5Grade(SEC5_TOTAL_KM - clamp(distKm, 0, SEC5_TOTAL_KM));
+    return 0;
+  }
+
+  function getVisualScrollRateForGrade(gradePercent) {
+    if (gradePercent >= 0) {
+      // 上り：0%で18.0 m/s → +13.4%の激登で重厚な10.5 m/s
+      return 18.0 - 7.5 * Math.pow(clamp(gradePercent / 13.4, 0, 1), 0.85);
+    }
+    // 下り：0%で18.0 m/s → -13.4%の激下りで猛烈な34.0 m/s
+    return 18.0 + 16.0 * Math.pow(clamp(-gradePercent / 13.4, 0, 1), 0.82);
+  }
+
+  function getCadenceMultForGrade(gradePercent) {
+    if (gradePercent >= 0) {
+      // 上り：重厚で力強いピッチ（最大 0.74x）
+      return 1.0 - 0.26 * Math.pow(clamp(gradePercent / 13.4, 0, 1), 0.85);
+    }
+    // 下り：回転数の上がる軽快ピッチ（最大 1.20x）
+    return 1.0 + 0.20 * Math.pow(clamp(-gradePercent / 13.4, 0, 1), 0.85);
   }
 
   function progressCurve(s, kick) {
@@ -49,10 +113,9 @@ window.HAKONE_ENGINE.RaceReplayModel = (() => {
     const avgSpeed = totalDistM / playerFinalTime;
     const secNum = course.sectionNumber || 1;
     const isMassStart = secNum === 1;
-    const slopeType = secNum === 5 ? 'uphill' : secNum === 6 ? 'downhill' : 'flat';
-    const slopeCadenceMult = slopeType === 'uphill' ? 0.80 : slopeType === 'downhill' ? 1.12 : 1.0;
+    const hasMountainProfile = secNum === 5 || secNum === 6;
 
-    // 従来の2倍速を標準速度（1x）に設定：5区(20.8km)＝約30秒
+    // 従来の2倍速を標準速度（1x）に設定：5区・6区(20.8km)＝約30秒
     const durationSec = Math.round(course.distanceKm * 1.442);
 
     const triggered = run.triggeredAbilities || [];
@@ -73,6 +136,32 @@ window.HAKONE_ENGINE.RaceReplayModel = (() => {
       boostWindows.push({ start: 0.76, end: 0.96, ability: { name: 'ラストスパート', category: 'normal' } });
     }
 
+    // 勾配に応じた連続スクロール＆連続ストライド位相の事前積分テーブル（300分割）
+    // 勾配変化や能力発動の瞬間でもフレーム飛びが一切発生しない
+    const LUT_STEPS = 300;
+    const scrollLut = new Float64Array(LUT_STEPS + 1);
+    const cadenceLut = new Float64Array(LUT_STEPS + 1);
+    const dtLut = durationSec / LUT_STEPS;
+    for (let i = 1; i <= LUT_STEPS; i++) {
+      const midP = (i - 0.5) / LUT_STEPS;
+      const distKm = (totalDistM * progressCurve(midP, playerKick)) / 1000;
+      const grade = getGradePercent(secNum, distKm);
+      const isBoostMid = boostWindows.some((w) => midP >= w.start && midP <= w.end);
+      const baseRate = getVisualScrollRateForGrade(grade);
+      const boostRate = isBoostMid ? (grade < -1 ? 9.0 : 6.5) : 0;
+      scrollLut[i] = scrollLut[i - 1] + (baseRate + boostRate) * dtLut;
+
+      const cMult = getCadenceMultForGrade(grade) * (isBoostMid ? 1.14 : 1.0);
+      cadenceLut[i] = cadenceLut[i - 1] + cMult * dtLut;
+    }
+
+    function sampleLut(lut, progress) {
+      const f = clamp(progress, 0, 1) * LUT_STEPS;
+      const idx = Math.min(LUT_STEPS - 1, Math.floor(f));
+      const frac = f - idx;
+      return lut[idx] + (lut[idx + 1] - lut[idx]) * frac;
+    }
+
     const totalRunners = 20;
     const startRank = isMassStart ? 1 : clamp(raceResult.handoffRank || 1, 1, totalRunners);
     const endRank = isMassStart
@@ -84,8 +173,8 @@ window.HAKONE_ENGINE.RaceReplayModel = (() => {
     const aheadEndCount = endRank - 1;
 
     const stayAheadCount = Math.min(aheadStartCount, aheadEndCount);
-    const overtakenCount = Math.max(0, aheadStartCount - aheadEndCount); // レース中にプレイヤーが抜く人数
-    const overtakesCount = Math.max(0, aheadEndCount - aheadStartCount); // プレイヤーを抜いていく人数
+    const overtakenCount = Math.max(0, aheadStartCount - aheadEndCount);
+    const overtakesCount = Math.max(0, aheadEndCount - aheadStartCount);
     const stayBehindCount = (totalRunners - 1) - stayAheadCount - overtakenCount - overtakesCount;
 
     const laneSlots = [-0.28, 0.16, -0.18, 0.28, -0.34, 0.08];
@@ -132,7 +221,6 @@ window.HAKONE_ENGINE.RaceReplayModel = (() => {
     }
 
     if (isMassStart) {
-      // 1区：全20名が一斉スタート(startRel = 0)し、ゴール時に区間順位(endRank)へ滑らかに収束
       for (let i = 0; i < aheadEndCount; i++) {
         pushRival(0, 14 + (aheadEndCount - i) * 20, 0.9 + (i % 3) * 0.12);
       }
@@ -141,8 +229,6 @@ window.HAKONE_ENGINE.RaceReplayModel = (() => {
         pushRival(0, -(14 + (i + 1) * 18), 0.95 + (i % 3) * 0.12);
       }
     } else {
-      // 2〜10区：全時刻で矛盾しない相対距離モデル
-      // (A) 最後まで前方を走るライバル（常に relDist > 0）
       for (let i = 0; i < stayAheadCount; i++) {
         const frac = stayAheadCount === 1 ? 1.0 : (0.40 + 0.60 * ((i + 1) / stayAheadCount));
         const sRel = Math.max(20, maxAheadStartM * frac);
@@ -150,19 +236,15 @@ window.HAKONE_ENGINE.RaceReplayModel = (() => {
         pushRival(sRel, eRel, 1.0);
       }
 
-      // (B) プレイヤーがレース中に順番に追い抜くライバル（startRel > 0 -> endRel < 0）
-      // 1人ずつ均等なタイミング（序盤〜終盤スパート帯）で画面内に入って追い抜けるように設計
       for (let i = 0; i < overtakenCount; i++) {
-        const passAt = 0.14 + 0.78 * ((i + 0.5) / overtakenCount); // 追い抜きタイミング 0.14..0.92
+        const passAt = 0.14 + 0.78 * ((i + 0.5) / overtakenCount);
         const sRel = (stayAheadCount === 0 && i === overtakenCount - 1)
           ? Math.min(maxAheadStartM, 260)
           : Math.min(maxAheadStartM * 0.9, 24 + i * 32);
-        // relDist(passAt) = 0 となるように endRel を算出 -> sRel + (eRel - sRel) * passAt = 0
         const eRel = -Math.max(12, sRel * ((1 - passAt) / passAt));
         pushRival(sRel, eRel, 1.0);
       }
 
-      // (C) 後方からプレイヤーを追い抜いていくライバル（startRel < 0 -> endRel > 0）
       for (let i = 0; i < overtakesCount; i++) {
         const passAt = 0.18 + 0.72 * ((i + 0.5) / overtakesCount);
         const sRel = -(22 + i * 28);
@@ -170,7 +252,6 @@ window.HAKONE_ENGINE.RaceReplayModel = (() => {
         pushRival(sRel, eRel, 1.0);
       }
 
-      // (D) 最後まで後方を走るライバル（常に relDist < 0）
       for (let i = 0; i < stayBehindCount; i++) {
         const sRel = -(20 + (overtakesCount + i + 1) * 24);
         const eRel = -(22 + (overtakenCount + i + 1) * 24);
@@ -189,19 +270,16 @@ window.HAKONE_ENGINE.RaceReplayModel = (() => {
       const activeWindow = boostWindows.find((w) => progress >= w.start && progress <= w.end) || null;
       const isBoosting = Boolean(activeWindow);
 
-      // ブースト累積時間（連続積分により能力発動の瞬間もスクロールやピッチが飛ばない）
-      let boostedSec = 0;
-      for (let i = 0; i < boostWindows.length; i++) {
-        const bw = boostWindows[i];
-        const sT = bw.start * durationSec;
-        const eT = bw.end * durationSec;
-        if (clampedSim > sT) {
-          boostedSec += Math.min(clampedSim, eT) - sT;
-        }
-      }
-
       const playerDist = totalDistM * progressCurve(progress, playerKick);
+      const playerDistKm = playerDist / 1000;
       const playerSpeedMps = Math.max(3.5, avgSpeed * speedFactorCurve(progress, playerKick));
+
+      const gradePercent = getGradePercent(secNum, playerDistKm);
+      const lookaheadGradePercent = getGradePercent(secNum, Math.min(course.distanceKm, playerDistKm + 0.35));
+      const slopeType = gradePercent > 0.3 ? 'uphill' : gradePercent < -0.3 ? 'downhill' : 'flat';
+
+      const integralCadenceSec = sampleLut(cadenceLut, progress);
+      const visualScrollM = sampleLut(scrollLut, progress);
 
       const snapshots = runners.map((r) => {
         let distance;
@@ -216,9 +294,7 @@ window.HAKONE_ENGINE.RaceReplayModel = (() => {
           speedMps = playerSpeedMps;
         }
 
-        const effectiveHz = r.cadenceHz * slopeCadenceMult;
-        const extraBoostCycles = r.isPlayer ? (boostedSec * effectiveHz * 0.14) : 0;
-        const stridePhase = ((clampedSim * effectiveHz + extraBoostCycles) * Math.PI) + r.phaseOffset;
+        const stridePhase = (integralCadenceSec * r.cadenceHz * Math.PI) + r.phaseOffset;
 
         return {
           id: r.id,
@@ -236,7 +312,6 @@ window.HAKONE_ENGINE.RaceReplayModel = (() => {
 
       const playerSnap = snapshots[0];
 
-      // 追い抜き・抜かれ時の滑らかな横レーン移動
       snapshots.forEach((sn) => {
         if (sn.isPlayer) return;
         const relDist = sn.distance - playerSnap.distance;
@@ -277,9 +352,6 @@ window.HAKONE_ENGINE.RaceReplayModel = (() => {
 
       const remainingM = Math.max(0, totalDistM - playerSnap.distance);
       const paceSecPerKm = 1000 / playerSpeedMps;
-      const baseVisualRate = slopeType === 'uphill' ? 14.0 : slopeType === 'downhill' ? 26.6 : 18.0;
-      const boostBonusRate = slopeType === 'downhill' ? 8.5 : 6.5;
-      const visualScrollM = clampedSim * baseVisualRate + boostedSec * boostBonusRate;
 
       return {
         simTimeSec: clampedSim,
@@ -287,6 +359,9 @@ window.HAKONE_ENGINE.RaceReplayModel = (() => {
         progress,
         finished: clampedSim >= durationSec,
         course,
+        hasMountainProfile,
+        gradePercent,
+        lookaheadGradePercent,
         slopeType,
         totalDistM,
         visualScrollM,
@@ -324,5 +399,5 @@ window.HAKONE_ENGINE.RaceReplayModel = (() => {
     };
   }
 
-  return { create };
+  return { create, getGradePercent, getVisualScrollRateForGrade };
 })();

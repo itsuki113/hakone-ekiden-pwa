@@ -52,7 +52,7 @@
   <link rel="manifest" href="./manifest.json">
   <link rel="icon" type="image/png" sizes="192x192" href="./assets/icon-192.png">
   <link rel="apple-touch-icon" href="./assets/icon-192.png">
-  <link rel="stylesheet" href="./css/style.css?v=13">
+  <link rel="stylesheet" href="./css/style.css?v=14">
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -212,7 +212,10 @@
 
       <div class="race-hud-top">
         <div class="race-hud-row">
-          <span id="hud-section-name" class="hud-section">箱根駅伝 1区</span>
+          <div class="hud-title-cluster">
+            <span id="hud-section-name" class="hud-section">箱根駅伝 1区</span>
+            <span id="hud-grade" class="hud-grade hidden"></span>
+          </div>
           <span id="hud-rank" class="hud-rank">1位 / 20</span>
         </div>
         <div class="race-hud-stats">
@@ -256,26 +259,26 @@
   </div>
 
   <!-- データ層（独立モジュール・JSON互換） -->
-  <script src="./js/data/growthTypes.js?v=13"></script>
-  <script src="./js/data/trainings.js?v=13"></script>
-  <script src="./js/data/abilities.js?v=13"></script>
-  <script src="./js/data/courses.js?v=13"></script>
-  <script src="./js/data/calendar.js?v=13"></script>
-  <script src="./js/data/events.js?v=13"></script>
+  <script src="./js/data/growthTypes.js?v=14"></script>
+  <script src="./js/data/trainings.js?v=14"></script>
+  <script src="./js/data/abilities.js?v=14"></script>
+  <script src="./js/data/courses.js?v=14"></script>
+  <script src="./js/data/calendar.js?v=14"></script>
+  <script src="./js/data/events.js?v=14"></script>
 
   <!-- ロジック層 -->
-  <script src="./js/engine/storage.js?v=13"></script>
-  <script src="./js/engine/calendarEngine.js?v=13"></script>
-  <script src="./js/engine/trainingEngine.js?v=13"></script>
-  <script src="./js/engine/raceEngine.js?v=13"></script>
-  <script src="./js/engine/raceReplayModel.js?v=13"></script>
-  <script src="./js/engine/eventEngine.js?v=13"></script>
+  <script src="./js/engine/storage.js?v=14"></script>
+  <script src="./js/engine/calendarEngine.js?v=14"></script>
+  <script src="./js/engine/trainingEngine.js?v=14"></script>
+  <script src="./js/engine/raceEngine.js?v=14"></script>
+  <script src="./js/engine/raceReplayModel.js?v=14"></script>
+  <script src="./js/engine/eventEngine.js?v=14"></script>
 
   <!-- UI層 -->
-  <script src="./js/ui/formatters.js?v=13"></script>
-  <script src="./js/ui/raceCanvasRenderer.js?v=13"></script>
-  <script src="./js/ui/screens.js?v=13"></script>
-  <script src="./js/ui/debugPanel.js?v=13"></script>
-  <script src="./js/ui/app.js?v=13"></script>
+  <script src="./js/ui/formatters.js?v=14"></script>
+  <script src="./js/ui/raceCanvasRenderer.js?v=14"></script>
+  <script src="./js/ui/screens.js?v=14"></script>
+  <script src="./js/ui/debugPanel.js?v=14"></script>
+  <script src="./js/ui/app.js?v=14"></script>
 </body>
 </html>

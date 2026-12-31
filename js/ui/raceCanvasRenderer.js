@@ -1,6 +1,7 @@
 // HTML5 2D Canvas レースレンダラー
 // 一人称(first_person) / 三人称(third_person)の滑らかなリアルタイム視点切替、
-// および 5区(上り) / 6区(下り) の視界・勾配・FOV・揺れ・風切り線・特殊能力発動演出に対応
+// および 5区・6区の距離連動急傾斜（平均5.5%・最大13.4%、5km切替）を
+// 32分割多段スライス＋縦勾配カーブ投影でダイナミックに表現するレンダラー
 window.HAKONE_UI = window.HAKONE_UI || {};
 
 window.HAKONE_UI.RaceCanvasRenderer = (() => {
@@ -31,43 +32,53 @@ window.HAKONE_UI.RaceCanvasRenderer = (() => {
     return SHARED_ENV;
   }
 
-  // 区間特性（5区・上り / 6区・下り / その他・平坦）のカメラ・演出プロファイル
-  function getSlopeProfile(course, slopeTypeOverride) {
-    const secNum = course ? (course.sectionNumber || 1) : 1;
-    const type = slopeTypeOverride || (secNum === 5 ? 'uphill' : secNum === 6 ? 'downhill' : 'flat');
+  // リアルタイム勾配（-13.4% 〜 +13.4%）からカメラ・視野・縦カーブ・揺れ・風切りパラメータを算出
+  function computeSlopeProfileFromGrade(gradePercent) {
+    const g = clamp(gradePercent || 0, -14, 14);
+    const gNorm = clamp(g / 13.4, -1, 1);
+    const mag = Math.pow(Math.abs(gNorm), 0.78); // 5.5%で既に約0.50、13.4%で1.00の強表現
+    const type = g > 0.3 ? 'uphill' : g < -0.3 ? 'downhill' : 'flat';
 
-    if (type === 'uphill') {
-      // 5区（上り）：消失点を上寄りにして上り勾配の角度を出し、揺れを力強く・重厚に
+    if (g >= 0) {
+      // 上り坂（最大 +13.4%）：消失点を画面最上部近くへ大きくせり上げ、路面が壁のように立ち上がる
       return {
-        type: 'uphill',
-        horizonDelta: -0.09,
-        bobAmpMult: 1.38,
-        fovMult: 0.96,
-        roadSlopeCurve: 0.78,
+        type,
+        gradePercent: g,
+        gNorm,
+        horizonDelta: -0.175 * mag,      // 0%->0, +5.5%->-0.088, +13.4%->-0.175 (horizon~8.5%!)
+        curveStrength: 0.76 * mag,       // 路面を上に反り上げる強い縦勾配カーブ
+        bobAmpMult: 1.0 + 0.65 * mag,    // 激登ほど力強く重厚なカメラ揺れ
+        fovMult: 1.0 - 0.06 * mag,       // わずかな圧縮感で壁の迫力を強調
         windIntensity: 0
       };
     }
 
-    if (type === 'downhill') {
-      // 6区（下り）：消失点を下寄りにして下り坂の見下ろし角度を出し、広角FOV＋風切り線
-      return {
-        type: 'downhill',
-        horizonDelta: 0.10,
-        bobAmpMult: 0.88,
-        fovMult: 1.16,
-        roadSlopeCurve: 0.95,
-        windIntensity: 0.45
-      };
-    }
-
+    // 下り坂（最大 -13.4%）：地平線を画面中央近くまで大きく下げ、足元から急落下する見下ろし角度＋広角FOV＋風切り線
     return {
-      type: 'flat',
-      horizonDelta: 0,
-      bobAmpMult: 1.0,
-      fovMult: 1.0,
-      roadSlopeCurve: 0.86,
-      windIntensity: 0
+      type,
+      gradePercent: g,
+      gNorm,
+      horizonDelta: 0.215 * mag,         // 0%->0, -5.5%->+0.108, -13.4%->+0.215 (horizon~47.5%!)
+      curveStrength: -0.78 * mag,        // 路面を足元から急角度で下へ落とし込むカーブ
+      bobAmpMult: 1.0 - 0.12 * mag,      // 軽快な下りピッチ揺れ
+      fovMult: 1.0 + 0.28 * mag,         // 広角FOV（最大 1.28x）で圧倒的な下りスピード感
+      windIntensity: Math.max(0, (mag - 0.12) / 0.88) * 0.85
     };
+  }
+
+  // 互換ヘルパー（コース単体または明示的勾配でプロファイル取得）
+  function getSlopeProfile(course, gradeOrType) {
+    if (typeof gradeOrType === 'number') {
+      return computeSlopeProfileFromGrade(gradeOrType);
+    }
+    const secNum = course ? (course.sectionNumber || 1) : 1;
+    if (gradeOrType === 'uphill' || (!gradeOrType && secNum === 5)) {
+      return computeSlopeProfileFromGrade(8.5);
+    }
+    if (gradeOrType === 'downhill' || (!gradeOrType && secNum === 6)) {
+      return computeSlopeProfileFromGrade(-8.5);
+    }
+    return computeSlopeProfileFromGrade(0);
   }
 
   class Renderer {
@@ -75,10 +86,9 @@ window.HAKONE_UI.RaceCanvasRenderer = (() => {
       this.canvas = canvas;
       this.ctx = canvas.getContext('2d');
       this.cameraMode = options.cameraMode || 'first_person';
-      // 0.0 = first_person, 1.0 = third_person（視点切替時に滑らか補間）
       this.cameraBlend = this.cameraMode === 'third_person' ? 1 : 0;
-      // 0.0 = 通常, 1.0 = 特殊能力発動中（前傾・FOV・集中線の滑らか補間）
       this.boostBlend = 0;
+      this.visualGrade = null;
       this.width = 390;
       this.height = 672;
       this.resize();
@@ -104,8 +114,8 @@ window.HAKONE_UI.RaceCanvasRenderer = (() => {
       this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     }
 
-    // カメラ位置・高さ・揺れ・勾配・前傾を first_person / third_person 間で滑らかに補間
-    computeCamera(frameState, env, slope, dt) {
+    // カメラ位置・高さ・揺れ・勾配・前傾を滑らかに補間
+    computeCamera(frameState, env, dt) {
       const p = frameState.player;
       const safeDt = clamp(dt || (1 / 60), 0.001, 0.08);
 
@@ -119,35 +129,50 @@ window.HAKONE_UI.RaceCanvasRenderer = (() => {
       this.boostBlend += (targetBoost - this.boostBlend) * boostLerp;
       if (Math.abs(targetBoost - this.boostBlend) < 0.002) this.boostBlend = targetBoost;
 
+      const targetGrade = typeof frameState.gradePercent === 'number'
+        ? frameState.gradePercent
+        : (frameState.slopeType === 'uphill' ? 8.5 : frameState.slopeType === 'downhill' ? -8.5 : 0);
+      if (this.visualGrade === null) {
+        this.visualGrade = targetGrade;
+      } else {
+        const gradeLerp = 1 - Math.exp(-safeDt * 5.0);
+        this.visualGrade += (targetGrade - this.visualGrade) * gradeLerp;
+      }
+
+      const slope = computeSlopeProfileFromGrade(this.visualGrade);
       const b = smoothstep(this.cameraBlend);
       const boostB = smoothstep(this.boostBlend);
 
-      // 一人称のヘッドボブ（5区上りは重く力強く、能力発動時はさらに躍動）
+      // 一人称のヘッドボブ（急登ほど重く力強く、能力発動時はさらに躍動）
       const fpBoostAmp = 1 + boostB * 0.24;
       const fpBobX = Math.cos(p.stridePhase) * 5.2 * slope.bobAmpMult * fpBoostAmp;
-      const uphillStomp = slope.type === 'uphill'
-        ? Math.pow(Math.max(0, Math.sin(p.stridePhase * 2)), 2) * 2.6
+      const uphillIntensity = Math.max(0, slope.gNorm);
+      const uphillStomp = uphillIntensity > 0.05
+        ? Math.pow(Math.max(0, Math.sin(p.stridePhase * 2)), 2) * (4.2 * uphillIntensity)
         : 0;
       const fpBobY = Math.sin(p.stridePhase * 2) * 4.4 * slope.bobAmpMult * fpBoostAmp + uphillStomp;
 
       // 三人称の控えめな追従揺れ
       const tpBobX = Math.cos(p.stridePhase) * 1.1 * slope.bobAmpMult;
-      const tpBobY = Math.sin(p.stridePhase * 2) * 1.5 * slope.bobAmpMult;
+      const tpBobY = Math.sin(p.stridePhase * 2) * 1.6 * slope.bobAmpMult;
 
       const bobX = lerp(fpBobX, tpBobX, b);
       const bobY = lerp(fpBobY, tpBobY, b);
 
-      // 地平線（消失点Y）：5区(上り)は高め・6区(下り)は低め、能力発動時はわずかに前傾
-      const fpHorizonRatio = clamp(env.horizonRatio + slope.horizonDelta, 0.14, 0.42);
-      const tpHorizonRatio = clamp(0.24 + slope.horizonDelta * 0.72, 0.15, 0.38);
+      // 地平線（消失点Y）：+13.4%で画面最上部~8.5%、-13.4%で画面中央~47.5%へ大きくシフト
+      const fpHorizonRatio = clamp(env.horizonRatio + slope.horizonDelta, 0.075, 0.50);
+      const tpHorizonRatio = clamp(0.24 + slope.horizonDelta * 0.78, 0.095, 0.44);
       const baseHorizonRatio = lerp(fpHorizonRatio, tpHorizonRatio, b);
-      const forwardLeanOffsetY = -this.height * 0.025 * boostB;
+      const forwardLeanOffsetY = -this.height * 0.024 * boostB;
       const horizonY = this.height * baseHorizonRatio + bobY + forwardLeanOffsetY;
 
-      // 視野角（FOV）：6区(下り)は広く、能力発動時はさらに加速感のある広角へ
+      // 視野角（FOV）：急下りで最大 1.28x へ拡大、能力発動でさらに広角化
       const fpFov = slope.fovMult + boostB * 0.075;
       const tpFov = slope.fovMult * 0.96 + boostB * 0.06;
       const fovScale = lerp(fpFov, tpFov, b);
+
+      // 三人称では縦カーブ強度をわずかに抑えて自選手が画面内に綺麗に収まるよう調整
+      const slopeCurveStrength = slope.curveStrength * lerp(1.0, 0.72, b);
 
       // カメラ位置：三人称時は自選手の斜め後ろ(-3.8m, 右+0.15)かつやや上空(height 1.58x)
       const camDistOffset = lerp(0, -3.8, b);
@@ -167,12 +192,12 @@ window.HAKONE_UI.RaceCanvasRenderer = (() => {
         bobX,
         bobY,
         fovScale,
-        roadSlopeCurve: slope.roadSlopeCurve,
+        slopeCurveStrength,
         slope
       };
     }
 
-    // コース上の相対距離(m)・相対レーン(-1..1)を画面座標へ透視投影
+    // 縦勾配カーブ付き透視投影（上りは上へ反り上がり、下りは足元から急角度に落ち込む）
     project(relDist, relLane, camera) {
       const w = this.width;
       const h = this.height;
@@ -182,9 +207,15 @@ window.HAKONE_UI.RaceCanvasRenderer = (() => {
 
       const zScale = (near / depth) * camera.fovScale;
       const horizonY = camera.horizonY;
-      const groundH = h - horizonY;
+      const groundH = Math.max(40, h - horizonY);
 
-      const screenY = horizonY + groundH * Math.pow(zScale, camera.roadSlopeCurve);
+      const t = Math.pow(clamp(zScale, 0.001, 2.5), 0.86);
+      const tClamped = clamp(t, 0, 1);
+      // 厳密単調な縦勾配アーチ（K in [-0.78, +0.76] で折り返しゼロ・急勾配カーブを明瞭に表現）
+      const curveArch = tClamped * (1 - tClamped);
+      const curvedT = t - camera.slopeCurveStrength * curveArch;
+
+      const screenY = horizonY + groundH * curvedT;
       const roadHalfWidthAtZ = w * 0.78 * zScale;
       const screenX = camera.vanishX + relLane * roadHalfWidthAtZ;
 
@@ -196,41 +227,39 @@ window.HAKONE_UI.RaceCanvasRenderer = (() => {
       const w = this.width;
       const h = this.height;
       const env = getEnvironmentPalette(frameState.course);
-      const slope = getSlopeProfile(frameState.course, frameState.slopeType);
-      const camera = this.computeCamera(frameState, env, slope, dt);
+      const camera = this.computeCamera(frameState, env, dt);
 
       ctx.clearRect(0, 0, w, h);
 
       this.drawSkyAndRoadsideBg(ctx, w, h, camera, env);
-      this.drawRoadSurfaceAndMarkings(ctx, w, h, camera, frameState);
-      this.drawRoadsideCrowdAndCones(ctx, camera, frameState, env);
+      this.drawCurvedRoadAndMarkings(ctx, w, h, camera, frameState);
+      this.drawRoadsideCrowdAndCones(ctx, camera, frameState);
       this.drawFinishGateIfNear(ctx, camera, frameState);
       this.drawRunners(ctx, camera, frameState);
 
-      // 一人称の腕振り（視点切替時は下へ滑らかにスライド＆フェードアウト）
       if (camera.blend < 0.98) {
         this.drawFirstPersonArms(ctx, w, h, frameState.player, camera);
       }
 
-      // 6区（下り）常時の薄い風切り線 ＆ 特殊能力発動時の強化スピード線
-      if (slope.windIntensity > 0 || camera.boostBlend > 0.02) {
+      if (camera.slope.windIntensity > 0.02 || camera.boostBlend > 0.02) {
         this.drawWindAndSpeedLines(ctx, w, h, frameState.simTimeSec, camera, frameState.player.activeAbility);
       }
     }
 
     drawSkyAndRoadsideBg(ctx, w, h, camera, env) {
       const hy = camera.horizonY;
+      const gNorm = camera.slope.gNorm;
 
       // 冬の明るい青空
-      const skyGrad = ctx.createLinearGradient(0, 0, 0, hy);
+      const skyGrad = ctx.createLinearGradient(0, 0, 0, Math.max(10, hy));
       skyGrad.addColorStop(0, env.skyTop);
       skyGrad.addColorStop(1, env.skyBottom);
       ctx.fillStyle = skyGrad;
-      ctx.fillRect(0, 0, w, hy + 2);
+      ctx.fillRect(0, 0, w, Math.max(0, hy + 2));
 
-      // 遠景の山並みシルエット（5区上りはやや高く迫り、6区下りは低く開ける）
+      // 遠景の山並みシルエット（急登では見上げる迫力、急下りでは遠く見下ろす開放感）
       const px = camera.bobX * 0.25;
-      const peakScale = camera.slope.type === 'uphill' ? 1.25 : camera.slope.type === 'downhill' ? 0.72 : 1.0;
+      const peakScale = clamp(1.0 + gNorm * 0.45, 0.55, 1.5);
       ctx.fillStyle = env.mountainFar;
       ctx.beginPath();
       ctx.moveTo(-20, hy + 2);
@@ -247,48 +276,85 @@ window.HAKONE_UI.RaceCanvasRenderer = (() => {
       // 歩道・沿道ベース
       const sideGrad = ctx.createLinearGradient(0, hy, 0, h);
       sideGrad.addColorStop(0, env.foliage);
-      sideGrad.addColorStop(0.22, env.sidewalk);
+      sideGrad.addColorStop(0.24, env.sidewalk);
       sideGrad.addColorStop(1, '#64748b');
       ctx.fillStyle = sideGrad;
-      ctx.fillRect(0, hy, w, h - hy);
+      ctx.fillRect(0, hy, w, Math.max(0, h - hy));
     }
 
-    drawRoadSurfaceAndMarkings(ctx, w, h, camera, frameState) {
-      const hy = camera.horizonY;
-      const vx = camera.vanishX;
-      const bottomHalfW = w * 0.80 * camera.fovScale;
-      const topHalfW = 10 * camera.fovScale;
-
-      // アスファルト路面
-      const roadGrad = ctx.createLinearGradient(0, hy, 0, h);
-      roadGrad.addColorStop(0, '#64748b');
-      roadGrad.addColorStop(0.35, '#475569');
-      roadGrad.addColorStop(1, '#334155');
-      ctx.fillStyle = roadGrad;
-      ctx.beginPath();
-      ctx.moveTo(vx - topHalfW, hy);
-      ctx.lineTo(vx + topHalfW, hy);
-      ctx.lineTo(vx + bottomHalfW, h + 10);
-      ctx.lineTo(vx - bottomHalfW, h + 10);
-      ctx.closePath();
-      ctx.fill();
-
-      // 左右の縁石＆路肩白実線
-      ctx.strokeStyle = 'rgba(248, 250, 252, 0.9)';
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.moveTo(vx - topHalfW * 0.92, hy);
-      ctx.lineTo(vx - bottomHalfW * 0.92, h + 10);
-      ctx.moveTo(vx + topHalfW * 0.92, hy);
-      ctx.lineTo(vx + bottomHalfW * 0.92, h + 10);
-      ctx.stroke();
-
-      // 車線白破線（6区下りは高速スクロール＋長めの流れ感でスピード演出）
+    // 32分割 多段スライス縦勾配カーブ路面＋舗装リズムストライプ＋白破線＋山岳ガードレール支柱
+    drawCurvedRoadAndMarkings(ctx, w, h, camera, frameState) {
       const scroll = frameState.visualScrollM;
-      const dashSpacing = camera.slope.type === 'downhill' ? 13.5 : 14;
-      const dashLen = camera.slope.type === 'downhill' ? 6.2 : 5.5;
+      const sliceStep = 4.2; // 4.2m刻みで約34スライス（0m〜140m）
+      const stripeOffset = scroll % (sliceStep * 2);
+      const maxD = 142;
+
+      const leftEdgePts = [];
+      const rightEdgePts = [];
+      const slopeIntensity = Math.abs(camera.slope.gNorm);
+
+      // 奥から手前へスライス描画（路面が縦にカーブして急勾配がひと目で分かる）
+      for (let dFar = maxD; dFar > -3.0; dFar -= sliceStep) {
+        const dNear = Math.max(-3.2, dFar - sliceStep);
+        const pFarL = this.project(dFar, -1.0, camera);
+        const pFarR = this.project(dFar, 1.0, camera);
+        const pNearL = this.project(dNear, -1.0, camera);
+        const pNearR = this.project(dNear, 1.0, camera);
+        if (!pFarL || !pFarR || !pNearL || !pNearR) continue;
+
+        const bandIdx = Math.floor((dFar + stripeOffset) / sliceStep);
+        const isDarkBand = (bandIdx & 1) === 0;
+        const depthFade = clamp(dFar / maxD, 0, 1);
+
+        // 勾配が強いほど舗装の明暗リズムをややハッキリさせ、坂の傾斜と速度感を脳に伝える
+        const contrastBoost = Math.round(slopeIntensity * 8);
+        const baseL = Math.round(lerp(56, 98, depthFade));
+        const delta = isDarkBand ? -contrastBoost - 4 : contrastBoost + 4;
+        const rC = clamp(baseL + delta, 36, 122);
+        const gC = clamp(baseL + 11 + delta, 46, 134);
+        const bC = clamp(baseL + 26 + delta, 60, 152);
+
+        ctx.fillStyle = `rgb(${rC}, ${gC}, ${bC})`;
+        ctx.beginPath();
+        ctx.moveTo(pFarL.x, pFarL.y);
+        ctx.lineTo(pFarR.x, pFarR.y);
+        ctx.lineTo(pNearR.x, pNearR.y + 0.8);
+        ctx.lineTo(pNearL.x, pNearL.y + 0.8);
+        ctx.closePath();
+        ctx.fill();
+
+        const eNearL = this.project(dNear, -0.92, camera);
+        const eNearR = this.project(dNear, 0.92, camera);
+        if (eNearL && eNearR) {
+          leftEdgePts.push(eNearL);
+          rightEdgePts.push(eNearR);
+        }
+      }
+
+      // 左右の路肩白実線（縦勾配カーブに沿って連続描画）
+      if (leftEdgePts.length > 1) {
+        ctx.strokeStyle = 'rgba(248, 250, 252, 0.92)';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(leftEdgePts[0].x, leftEdgePts[0].y);
+        for (let i = 1; i < leftEdgePts.length; i++) ctx.lineTo(leftEdgePts[i].x, leftEdgePts[i].y);
+        ctx.moveTo(rightEdgePts[0].x, rightEdgePts[0].y);
+        for (let i = 1; i < rightEdgePts.length; i++) ctx.lineTo(rightEdgePts[i].x, rightEdgePts[i].y);
+        ctx.stroke();
+      }
+
+      // 山岳急勾配ゾーン（|傾斜| >= 3.0%）の路肩ガードレール（傾斜角度を強烈に伝える視覚アンカー）
+      if (Math.abs(camera.slope.gradePercent) >= 3.0) {
+        this.drawMountainGuardrail(ctx, camera, scroll);
+      }
+
+      // 車線白破線（縦勾配カーブ対応：下りは長く速く、上りは詰まって重厚に）
+      const isDownhill = camera.slope.gradePercent < -1.0;
+      const isUphill = camera.slope.gradePercent > 2.0;
+      const dashSpacing = isDownhill ? 13.0 : isUphill ? 12.0 : 14.0;
+      const dashLen = isDownhill ? 6.6 : isUphill ? 4.6 : 5.5;
       const offset = scroll % dashSpacing;
-      ctx.fillStyle = 'rgba(248, 250, 252, 0.88)';
+      ctx.fillStyle = 'rgba(248, 250, 252, 0.90)';
 
       [-0.36, 0.36].forEach((lanePos) => {
         for (let d = 135 - offset; d > -3; d -= dashSpacing) {
@@ -309,24 +375,65 @@ window.HAKONE_UI.RaceCanvasRenderer = (() => {
       });
     }
 
+    drawMountainGuardrail(ctx, camera, scroll) {
+      const postStep = 10;
+      const postOff = scroll % postStep;
+      const hRef = this.height * 0.74;
+
+      [-1.02, 1.02].forEach((sideLane) => {
+        const railTopPts = [];
+        for (let d = 128 - postOff; d > 0.6; d -= postStep) {
+          const pt = this.project(d, sideLane, camera);
+          if (!pt || pt.scale < 0.04) continue;
+          const postH = Math.max(4, (hRef * Math.pow(pt.scale, 0.86) * 0.44) / camera.camHeightRatio);
+
+          // ガードレール支柱
+          ctx.strokeStyle = 'rgba(226, 232, 240, 0.82)';
+          ctx.lineWidth = Math.max(1.2, 3.2 * pt.scale);
+          ctx.beginPath();
+          ctx.moveTo(pt.x, pt.y);
+          ctx.lineTo(pt.x, pt.y - postH);
+          ctx.stroke();
+
+          railTopPts.push({ x: pt.x, y: pt.y - postH * 0.78, scale: pt.scale });
+        }
+
+        // 勾配に沿ってうねる白いガードレール横ビーム
+        if (railTopPts.length > 1) {
+          ctx.strokeStyle = 'rgba(248, 250, 252, 0.88)';
+          ctx.lineWidth = 3.2;
+          ctx.beginPath();
+          ctx.moveTo(railTopPts[0].x, railTopPts[0].y);
+          for (let i = 1; i < railTopPts.length; i++) {
+            ctx.lineTo(railTopPts[i].x, railTopPts[i].y);
+          }
+          ctx.stroke();
+        }
+      });
+    }
+
     drawRoadsideCrowdAndCones(ctx, camera, frameState) {
       const scroll = frameState.visualScrollM;
+      const hRef = this.height * 0.74;
 
-      // 沿道の規制テープ
-      const pL0 = this.project(140, -1.03, camera);
-      const pL1 = this.project(0.5, -1.03, camera);
-      const pR0 = this.project(140, 1.03, camera);
-      const pR1 = this.project(0.5, 1.03, camera);
-      if (pL0 && pL1 && pR0 && pR1) {
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.78)';
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.moveTo(pL0.x, pL0.y - 4);
-        ctx.lineTo(pL1.x, pL1.y - 36 / camera.camHeightRatio);
-        ctx.moveTo(pR0.x, pR0.y - 4);
-        ctx.lineTo(pR1.x, pR1.y - 36 / camera.camHeightRatio);
-        ctx.stroke();
-      }
+      // 沿道の規制テープ（勾配カーブに沿って多段折れ線で描画）
+      [-1.06, 1.06].forEach((sideLane) => {
+        const tapePts = [];
+        for (let d = 132; d >= 0.8; d -= 14) {
+          const pt = this.project(d, sideLane, camera);
+          if (!pt) continue;
+          const lift = (hRef * Math.pow(pt.scale, 0.86) * 0.36) / camera.camHeightRatio;
+          tapePts.push({ x: pt.x, y: pt.y - lift });
+        }
+        if (tapePts.length > 1) {
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)';
+          ctx.lineWidth = 1.8;
+          ctx.beginPath();
+          ctx.moveTo(tapePts[0].x, tapePts[0].y);
+          for (let i = 1; i < tapePts.length; i++) ctx.lineTo(tapePts[i].x, tapePts[i].y);
+          ctx.stroke();
+        }
+      });
 
       // 沿道の観客シルエット＆応援のぼり旗
       const crowdStep = 18;
@@ -334,10 +441,10 @@ window.HAKONE_UI.RaceCanvasRenderer = (() => {
       const flagColors = ['#1d4ed8', '#dc2626', '#f59e0b', '#059669'];
       for (let d = 130 - crowdOff; d > 1.0; d -= crowdStep) {
         const idx = Math.floor((scroll + d) / crowdStep);
-        [-1.12, 1.12].forEach((sideLane, sIdx) => {
+        [-1.15, 1.15].forEach((sideLane, sIdx) => {
           const pt = this.project(d, sideLane, camera);
           if (!pt || pt.scale < 0.05) return;
-          const personH = Math.max(4, ((pt.y - camera.horizonY) * 0.92) / camera.camHeightRatio);
+          const personH = Math.max(4, (hRef * Math.pow(pt.scale, 0.86) * 0.90) / camera.camHeightRatio);
 
           ctx.fillStyle = sIdx === 0 ? 'rgba(30, 41, 59, 0.82)' : 'rgba(51, 65, 85, 0.82)';
           const pw = personH * 0.28;
@@ -397,7 +504,8 @@ window.HAKONE_UI.RaceCanvasRenderer = (() => {
       const right = this.project(relDist, 0.98, camera);
       if (!left || !right) return;
 
-      const gateH = Math.max(24, ((left.y - camera.horizonY) * 1.45) / camera.camHeightRatio);
+      const hRef = this.height * 0.74;
+      const gateH = Math.max(24, (hRef * Math.pow(left.scale, 0.86) * 1.45) / camera.camHeightRatio);
       const pillarW = Math.max(3, 12 * left.scale);
 
       ctx.fillStyle = '#f8fafc';
@@ -424,7 +532,6 @@ window.HAKONE_UI.RaceCanvasRenderer = (() => {
       const visible = frameState.runners
         .filter((r) => {
           if (r.isPlayer) {
-            // 三人称へ移行中・三人称時に自選手シルエットを滑らかに表示
             return camera.blend > 0.16;
           }
           const relDist = r.distance - camera.distance;
@@ -445,14 +552,14 @@ window.HAKONE_UI.RaceCanvasRenderer = (() => {
 
         ctx.save();
         ctx.globalAlpha = alpha;
-        this.drawRunnerPerspective(ctx, pt.x, pt.y, camera, r);
+        this.drawRunnerPerspective(ctx, pt.x, pt.y, pt.scale, camera, r);
         ctx.restore();
       });
     }
 
-    // アイレベル〜三人称見下ろし対応のランナー後ろ姿描画
-    drawRunnerPerspective(ctx, x, footY, camera, runner) {
-      const eyeToFoot = Math.max(6, footY - camera.horizonY);
+    // 距離基準の自然な物理スケールを保ちつつ、急坂カーブ上に立つランナー後ろ姿を描画
+    drawRunnerPerspective(ctx, x, footY, zScale, camera, runner) {
+      const eyeToFoot = Math.max(6, (this.height * 0.74) * Math.pow(clamp(zScale, 0.001, 2.2), 0.86));
       const h = (eyeToFoot * 1.12) / camera.camHeightRatio;
       const u = h / 100;
 
@@ -467,7 +574,7 @@ window.HAKONE_UI.RaceCanvasRenderer = (() => {
       ctx.ellipse(x - 28 * u, footY + 1 * u, 34 * u, 5.5 * u, -0.06, 0, Math.PI * 2);
       ctx.fill();
 
-      // 三人称時の自選手足元ハイライト（能力発動時はゴールドに発光）
+      // 三人称時の自選手足元ハイライト
       if (runner.isPlayer) {
         const isGold = camera.boostBlend > 0.2;
         ctx.strokeStyle = isGold
@@ -479,12 +586,11 @@ window.HAKONE_UI.RaceCanvasRenderer = (() => {
         ctx.stroke();
       }
 
-      // 能力発動時・上り時のわずかな前傾姿勢表現
-      const leanScale = runner.isPlayer
-        ? (camera.boostBlend * 4.5 + (camera.slope.type === 'uphill' ? 2.5 : 0)) * u
-        : 0;
+      // 急登・能力発動時の前傾姿勢表現
+      const uphillLean = Math.max(0, camera.slope.gNorm) * 5.0;
+      const leanScale = (runner.isPlayer ? (camera.boostBlend * 4.5 + uphillLean) : uphillLean * 0.7) * u;
 
-      // 脚（肌色＋レーシングシューズ＋ピッチ連動蹴り上げ）
+      // 脚
       const hipY = baseY - 46 * u;
       const leftLift = Math.max(0, swing) * 16.5 * u;
       const rightLift = Math.max(0, -swing) * 16.5 * u;
@@ -539,8 +645,8 @@ window.HAKONE_UI.RaceCanvasRenderer = (() => {
       ctx.lineTo(x + torsoW * 0.42, hipY - 3 * u);
       ctx.stroke();
 
-      // 腕振り（黒アームウォーマー）
-      const armAmp = runner.isPlayer ? (10.5 + camera.boostBlend * 4.0) * u : 9.0 * u;
+      // 腕振り
+      const armAmp = runner.isPlayer ? (10.5 + camera.boostBlend * 4.0 + Math.max(0, camera.slope.gNorm) * 3.5) * u : 9.0 * u;
       ctx.strokeStyle = '#1e293b';
       ctx.lineWidth = Math.max(1.4, 5.8 * u);
       ctx.beginPath();
@@ -550,7 +656,7 @@ window.HAKONE_UI.RaceCanvasRenderer = (() => {
       ctx.lineTo(x + torsoW * 0.74, shoulderY + 23 * u + swing * armAmp);
       ctx.stroke();
 
-      // 頭部（黒髪後ろ姿）
+      // 頭部
       const headR = 9.5 * u;
       ctx.fillStyle = '#0f172a';
       ctx.beginPath();
@@ -558,14 +664,14 @@ window.HAKONE_UI.RaceCanvasRenderer = (() => {
       ctx.fill();
     }
 
-    // 画面下部に映り込む一人称の両手（視点切替時に滑らかに画面下へ退避＆フェードアウト）
+    // 一人称の両手（急登時は大きく力強い腕振り）
     drawFirstPersonArms(ctx, w, h, player, camera) {
       const fade = 1 - smoothstep(camera.blend / 0.48);
       if (fade <= 0.01) return;
 
       const phase = player.stridePhase;
       const swing = Math.sin(phase);
-      const amp = camera.slope.type === 'uphill' ? 32 : 26;
+      const amp = 26 + Math.max(0, camera.slope.gNorm) * 10;
       const liftL = Math.max(-0.8, swing) * amp;
       const liftR = Math.max(-0.8, -swing) * amp;
       const slideOutY = (1 - fade) * 110;
@@ -573,7 +679,6 @@ window.HAKONE_UI.RaceCanvasRenderer = (() => {
       ctx.save();
       ctx.globalAlpha = fade;
 
-      // 左手（GPSランニングウォッチ付き）
       this.drawSinglePovHand(ctx, {
         baseX: w * 0.24 + swing * 8,
         baseY: h * 0.89 - liftL + slideOutY,
@@ -582,7 +687,6 @@ window.HAKONE_UI.RaceCanvasRenderer = (() => {
         scale: Math.min(1.15, w / 360)
       });
 
-      // 右手
       this.drawSinglePovHand(ctx, {
         baseX: w * 0.76 + swing * 8,
         baseY: h * 0.89 - liftR + slideOutY,
@@ -633,25 +737,24 @@ window.HAKONE_UI.RaceCanvasRenderer = (() => {
       ctx.restore();
     }
 
-    // 6区（下り）常時の薄い風切り線 ＆ 特殊能力発動時の強化スピード集中線
+    // 下り勾配に比例する外周風切り線 ＆ 特殊能力発動時の強化スピード集中線
     drawWindAndSpeedLines(ctx, w, h, simTimeSec, camera, activeAbility) {
       const cx = camera.vanishX;
       const cy = camera.horizonY + 12;
       const wind = camera.slope.windIntensity;
       const boostB = camera.boostBlend;
 
-      // (1) 6区下りの常時・薄い風切り線（画面外周から放射状に流れる繊細な疾走感）
-      if (wind > 0) {
-        const windCount = 20;
-        const windTick = Math.floor(simTimeSec * 18);
+      if (wind > 0.02) {
+        const windCount = Math.round(16 + wind * 14);
+        const windTick = Math.floor(simTimeSec * (16 + wind * 10));
         ctx.save();
-        ctx.strokeStyle = `rgba(224, 242, 254, ${0.26 * wind / 0.45})`;
+        ctx.strokeStyle = `rgba(224, 242, 254, ${(0.18 + wind * 0.28).toFixed(3)})`;
         for (let i = 0; i < windCount; i++) {
           const angle = (i / windCount) * Math.PI * 2 + ((windTick * 0.13 + i * 0.31) % 0.18);
           const downAvoid = Math.sin(angle) > 0.35 ? 1.55 : 1.0;
           const rInner = Math.min(w, h) * (0.48 + ((i * 5 + windTick) % 4) * 0.045) * downAvoid;
           const rOuter = Math.max(w, h) * 0.98;
-          ctx.lineWidth = (i % 4 === 0) ? 1.5 : 0.9;
+          ctx.lineWidth = (i % 4 === 0) ? (1.3 + wind * 0.9) : 0.9;
           ctx.beginPath();
           ctx.moveTo(cx + Math.cos(angle) * rInner, cy + Math.sin(angle) * rInner);
           ctx.lineTo(cx + Math.cos(angle) * rOuter, cy + Math.sin(angle) * rOuter);
@@ -660,7 +763,6 @@ window.HAKONE_UI.RaceCanvasRenderer = (() => {
         ctx.restore();
       }
 
-      // (2) 特殊能力発動時（「山の神」「下りの神」「スパート」等）の強化集中線＆オーラ
       if (boostB > 0.02) {
         const isGold = activeAbility && (activeAbility.category === 'special' || activeAbility.category === 'talent');
         ctx.save();
@@ -692,5 +794,5 @@ window.HAKONE_UI.RaceCanvasRenderer = (() => {
     }
   }
 
-  return { Renderer, getSlopeProfile };
+  return { Renderer, getSlopeProfile, computeSlopeProfileFromGrade };
 })();

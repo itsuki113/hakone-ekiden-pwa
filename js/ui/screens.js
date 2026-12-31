@@ -658,6 +658,7 @@ window.HAKONE_UI.Screens = (() => {
     const overlay = $('race-anim-overlay');
     const canvas = $('race-anim-canvas');
     const hudSection = $('hud-section-name');
+    const hudGrade = $('hud-grade');
     const hudRank = $('hud-rank');
     const hudRemaining = $('hud-remaining');
     const hudPace = $('hud-pace');
@@ -751,6 +752,27 @@ window.HAKONE_UI.Screens = (() => {
       const behindStr = p.behindGapSec === null ? '最後尾' : `後-${p.behindGapSec.toFixed(1)}s`;
       hudGaps.textContent = `${aheadStr} / ${behindStr}`;
       hudProg.style.width = `${(state.progress * 100).toFixed(1)}%`;
+
+      if (hudGrade) {
+        if (state.hasMountainProfile) {
+          const g = state.gradePercent;
+          const absG = Math.abs(g).toFixed(1);
+          hudGrade.classList.remove('hidden', 'is-uphill', 'is-downhill', 'is-steep');
+          if (g > 0.3) {
+            hudGrade.textContent = g >= 8.5 ? `⛰ 激坂 +${absG}%` : `⛰ 上り +${absG}%`;
+            hudGrade.classList.add('is-uphill');
+            if (g >= 8.5) hudGrade.classList.add('is-steep');
+          } else if (g < -0.3) {
+            hudGrade.textContent = g <= -8.5 ? `💨 激下り -${absG}%` : `💨 下り -${absG}%`;
+            hudGrade.classList.add('is-downhill');
+            if (g <= -8.5) hudGrade.classList.add('is-steep');
+          } else {
+            hudGrade.textContent = '⛰ 最高地点 0.0%';
+          }
+        } else {
+          hudGrade.classList.add('hidden');
+        }
+      }
 
       if (p.activeAbility) {
         hudAbility.textContent = `⚡ ${p.activeAbility.name} 発動！`;
